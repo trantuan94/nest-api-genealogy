@@ -85,4 +85,22 @@ describe('envSchema', () => {
       expect(envSchema.safeParse({ ...required, ...bad }).success).toBe(false);
     }
   });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['1', true],
+    ['0', false],
+  ])('reads OPENAPI_ENABLED=%s as %s', (raw, expected) => {
+    expect(
+      envSchema.parse({ ...required, OPENAPI_ENABLED: raw }).OPENAPI_ENABLED,
+    ).toBe(expected);
+  });
+
+  it('leaves OPENAPI_ENABLED unset when absent, and refuses a non-boolean', () => {
+    expect(envSchema.parse(required).OPENAPI_ENABLED).toBeUndefined();
+    expect(
+      envSchema.safeParse({ ...required, OPENAPI_ENABLED: 'maybe' }).success,
+    ).toBe(false);
+  });
 });
