@@ -15,7 +15,9 @@ describe('envSchema', () => {
       DB_POOL_MAX: 5,
       DB_STATEMENT_TIMEOUT_MS: 30_000,
       REDIS_URL,
-      REDIS_KEY_PREFIX: 'genealogy:',
+      CACHE_NAMESPACE: 'genealogy',
+      CACHE_TTL_MS: 60_000,
+      CACHE_OPERATION_TIMEOUT_MS: 250,
     });
   });
 
@@ -74,9 +76,13 @@ describe('envSchema', () => {
     },
   );
 
-  it('refuses an empty key prefix', () => {
-    expect(
-      envSchema.safeParse({ ...required, REDIS_KEY_PREFIX: '' }).success,
-    ).toBe(false);
+  it('refuses an empty namespace, a TTL of 0 (never expires) and no timeout', () => {
+    for (const bad of [
+      { CACHE_NAMESPACE: '' },
+      { CACHE_TTL_MS: '0' },
+      { CACHE_OPERATION_TIMEOUT_MS: '0' },
+    ]) {
+      expect(envSchema.safeParse({ ...required, ...bad }).success).toBe(false);
+    }
   });
 });

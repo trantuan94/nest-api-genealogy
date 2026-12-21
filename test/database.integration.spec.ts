@@ -46,14 +46,14 @@ describe('Database (integration)', () => {
     expect(rows[0]?.present).toBe(true);
   });
 
-  it('is ready once the database and Redis answer', async () => {
+  it('is ready once the database answers', async () => {
     await request(app.getHttpServer())
       .get('/health/readiness')
       .expect(200)
       .expect(({ body }) => {
         expect(body).toMatchObject({
           status: 'ok',
-          info: { database: { status: 'up' }, redis: { status: 'up' } },
+          info: { database: { status: 'up' } },
         });
       });
   });

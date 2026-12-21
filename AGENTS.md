@@ -44,16 +44,18 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 
 
 
-## Redis and the cache
+## The cache
 
-One standalone Redis (`REDIS_URL`, `redis://` or `rediss://`), one ioredis client for the process (`REDIS_CLIENT`, `src/redis/redis.module.ts`). It connects on its first command and fails a command after one reconnect attempt, so the app boots with Redis down and `/health/readiness` answers 503 until it is back. Every key carries `REDIS_KEY_PREFIX`. Never put the shared client into subscribe mode: a subscriber opens its own connection.
+`@nestjs/cache-manager` with `cache-manager` 7, as the NestJS caching docs set it up: `CacheModule.registerAsync({ isGlobal: true })` in `AppModule`, its options from `cacheOptionsFor` (`src/cache/cache-options.ts`), over ONE store: Redis through Keyv (`@keyv/redis`, `REDIS_URL`, standalone). There is no in-memory tier: a `del` would then clear only this instance's copy. Keys are `CACHE_NAMESPACE::<key>`; the client connects on the first cache operation.
 
-- **Cache through `CacheService`** (`src/cache/cache.service.ts`), never `REDIS_CLIENT` directly: `through(key, load, { ttlSeconds, onOutage })` answers the cached value or loads and stores it; `evict(keys, onOutage)` runs after every COMMITTED write that changes what an entry says (after the transaction, e.g. from `afterCommit`). The TTL is a backstop, not the invalidation.
-- **`onOutage` is chosen per call**: `bypass` reads from the source while Redis is down (a value that may be stale for one TTL); `fail` fails the request (where an entry left by a missed eviction would be wrong for too long). There is no in-memory fallback: an eviction reaches every instance only because the store is shared.
-- Values are JSON: a `Date` comes back as a string, `undefined` is never stored. A load that read before a write committed can store the old value after that write evicted; the TTL bounds it. Never cache a credential, nor anything per user under a key that does not name the user.
-- Don't use `CacheInterceptor` on routes that answer per user or per record: it keys by URL.
+- **Inject `@Inject(CACHE_MANAGER) cache: Cache`** (both from `@nestjs/cache-manager`). Cache-aside is `cache.wrap(key, load, ttlMs)`: concurrent misses on one instance share one `load`. After every COMMITTED write that changes what an entry says, `cache.del(key)` / `cache.mdel(keys)` (after the transaction, e.g. from `afterCommit`). **TTLs are milliseconds**; `CACHE_TTL_MS` is the default, and never 0.
+- **An outage never fails a request, and never says so**: while Redis is down or partitioned, a read is a miss (the source answers), and a `set` or `del` is skipped but resolves as done. Each operation waits at most `CACHE_OPERATION_TIMEOUT_MS`; the failures are logged at most once per 5s. So a lost `del` is only ever ended by the TTL: cache only what may be stale for one TTL, and keep that TTL short. Readiness does not check Redis, since the app serves without it.
+- `preventStaleWrapWrites` stops a `wrap()` that loaded before a `del` from writing its old value back, on this instance only. Another instance's can; the TTL bounds it.
+- Values are JSON in Redis: a `Date` comes back as a string, a class instance as a plain object. Never cache a credential, nor anything per user under a key that does not name the user.
+- **`CacheInterceptor`** caches GET responses keyed by URL. Never on a route that answers per user or per record unless `trackBy()` puts the user in the key, nor on a route using `@Res()`.
+- Shutdown: `@nestjs/cache-manager` disconnects the store in `onApplicationShutdown`; `boundDisconnect` gives that 1s before destroying the socket, since Redis's QUIT never returns during a partition.
 
-Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL` and `REDIS_URL` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and client never dial.
+Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
 ## Production data: NestJS Observe
 
