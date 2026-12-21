@@ -1,7 +1,9 @@
 import { Controller, Get } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 import { DatabaseHealthIndicator } from './database.health.js';
 
+@ApiTags('health')
 @Controller('health')
 export class HealthController {
   constructor(
@@ -10,8 +12,10 @@ export class HealthController {
   ) {}
 
   /**
-   * The process is up. It checks no dependency, or the orchestrator would
-   * restart a healthy process during a database outage.
+   * Liveness: the process is up
+   *
+   * @remarks Checks no dependency, or the orchestrator would restart a healthy
+   * process during a database outage.
    */
   @Get('liveness')
   @HealthCheck()
@@ -19,7 +23,12 @@ export class HealthController {
     return this.health.check([]);
   }
 
-  /** The process can serve: 503 while the database cannot answer. */
+  /**
+   * Readiness: the process can serve
+   *
+   * @remarks 503 while the database cannot answer. Redis is not checked: the
+   * cache answers from the source while it is down.
+   */
   @Get('readiness')
   @HealthCheck()
   readiness() {

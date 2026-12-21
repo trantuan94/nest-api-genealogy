@@ -12,6 +12,11 @@ export const envSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  /**
+   * Serve the OpenAPI docs (`/docs`, `/docs-json`, `/docs-yaml`). Unset: on
+   * everywhere but production, since no guard protects them.
+   */
+  OPENAPI_ENABLED: z.stringbool().optional(),
 
   /**
    * `postgres://user:password@host:5432/db`. TLS is part of the URL

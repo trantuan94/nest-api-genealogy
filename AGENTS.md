@@ -57,6 +57,15 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 
 Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
+## OpenAPI
+
+`@nestjs/swagger`, as the NestJS docs set it up: `setupOpenApi` (`src/openapi/openapi.ts`, called from `main.ts` before `listen`) mounts Swagger UI at `/docs`, the document at `/docs-json` and `/docs-yaml`, built by a document factory on first request. `SwaggerModule.setup` serves outside Nest's router, so no guard protects those paths: they are served everywhere but production, unless `OPENAPI_ENABLED` says otherwise.
+
+- **The CLI plugin is on** (`nest-cli.json`, `introspectComments`): a handler's JSDoc becomes its operation. The first paragraph is the `summary`, so keep it one short line; the explanation goes under `@remarks` (the `description`); `@throws {404} …` documents a response. DTO classes in `*.dto.ts` get their `@ApiProperty()` from their types.
+- **Zod schemas document themselves**: a Zod 4 schema in `@Body({ schema })` or `@Query({ schema })` appears in the document, types, limits, `required` and `default` included, with no decorator (Standard JSON Schema). Name the request DTO type from the schema (`z.infer`), not as a second class.
+- Tag each controller (`@ApiTags('people')`); declare responses the handler can give besides its 200 (`@ApiNotFoundResponse()`, …). `@HealthCheck()` documents its own 200 and 503.
+- The plugin runs in `nest build` / `nest start` only, not under Vitest: a spec sees the decorators, never the comment-derived summaries.
+
 ## Production data: NestJS Observe
 
 This app's production telemetry - traces, errors, logs and metrics - goes to [NestJS Observe](https://observe.nestjs.com). Until `ObserveModule` is registered in `src/app.module.ts`, nothing is sent: `npx @nestjs/observe link` sets it up in one step - it installs `@nestjs/observe`, wires it into the app, and writes the key pair (`OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET`) to `.env`.
