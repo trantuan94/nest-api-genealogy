@@ -42,7 +42,18 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 - **Constraints, not pre-checks**: insert, and map `isUniqueViolation` (23505) to 409 and `isForeignKeyViolation` (23503) to 400 (`src/database/pg-errors.ts`). Drizzle wraps the pg error, which these read through `cause`.
 - **Migrations**: after a schema change, `npm run db:generate -- --name=<what changed>`, read the generated `drizzle/<timestamp>_<name>/migration.sql`, and commit it. `npm run db:migrate` applies them in development; `npm run db:push` syncs a throwaway dev database without a migration. In production, `npm run db:migrate:prod` (`dist/migrate.js`, no drizzle-kit needed) is a release step run once before the new version starts, never at boot, where several instances would race. Ship `drizzle/` next to `dist/`.
 
-Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL: `DATABASE_URL` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs no database: its config supplies a placeholder `DATABASE_URL`, which the lazy pool never dials.
+
+
+## Redis and the cache
+
+One standalone Redis (`REDIS_URL`, `redis://` or `rediss://`), one ioredis client for the process (`REDIS_CLIENT`, `src/redis/redis.module.ts`). It connects on its first command and fails a command after one reconnect attempt, so the app boots with Redis down and `/health/readiness` answers 503 until it is back. Every key carries `REDIS_KEY_PREFIX`. Never put the shared client into subscribe mode: a subscriber opens its own connection.
+
+- **Cache through `CacheService`** (`src/cache/cache.service.ts`), never `REDIS_CLIENT` directly: `through(key, load, { ttlSeconds, onOutage })` answers the cached value or loads and stores it; `evict(keys, onOutage)` runs after every COMMITTED write that changes what an entry says (after the transaction, e.g. from `afterCommit`). The TTL is a backstop, not the invalidation.
+- **`onOutage` is chosen per call**: `bypass` reads from the source while Redis is down (a value that may be stale for one TTL); `fail` fails the request (where an entry left by a missed eviction would be wrong for too long). There is no in-memory fallback: an eviction reaches every instance only because the store is shared.
+- Values are JSON: a `Date` comes back as a string, `undefined` is never stored. A load that read before a write committed can store the old value after that write evicted; the TTL bounds it. Never cache a credential, nor anything per user under a key that does not name the user.
+- Don't use `CacheInterceptor` on routes that answer per user or per record: it keys by URL.
+
+Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL` and `REDIS_URL` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and client never dial.
 
 ## Production data: NestJS Observe
 

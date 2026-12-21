@@ -22,6 +22,15 @@ export const envSchema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).default(10),
   /** A statement running longer is cancelled by the server; 0 disables it. */
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
+
+  /**
+   * `redis://[:password@]host:6379[/db]`, or `rediss://` for TLS. One
+   * standalone Redis, shared by every replica: the cache's evictions reach
+   * all of them only because the store is shared.
+   */
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  /** Prepended to every key, so services sharing one Redis cannot collide. */
+  REDIS_KEY_PREFIX: z.string().min(1).default('genealogy:'),
 });
 
 export type Env = z.infer<typeof envSchema>;
