@@ -27,9 +27,22 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`).
+In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`, and `npm run test:integration` for the specs against PostgreSQL). `npm run typecheck` and `npm run lint` must stay clean.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
+
+## Configuration and the database
+
+Environment variables are validated once, at boot, by the Zod schema in `src/config/env.ts` (`ConfigModule.forRoot({ validationSchema })`), which reads `.env` (never committed; `.env.example` lists the variables) and then the environment. Read them through `ConfigService<Env, true>` with `get(key, { infer: true })`. A new variable is a field of that schema, not a `process.env` read at the call site.
+
+PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` tag; `drizzle-kit` matches it) over one `pg` pool (`src/database/database.module.ts`). The pool connects on the first query, so the app boots with the database down and `/health/readiness` answers 503 until it is back (`/health/liveness` checks nothing). `app.enableShutdownHooks()` in `main.ts` is what lets `@nestjs/drizzle` end the pool on SIGTERM.
+
+- **Tables** are `appSchema.table(...)` in `*.table.ts` files under `src/`, all in the `app` PostgreSQL schema, never `public`. `drizzle.config.ts` reads exactly those files and only that schema (`schemaFilter`).
+- **Queries** live in repositories. Inject the database with `@InjectDrizzle() db: Database` (`src/database/database.ts`), or extend `BasePgRepository` (`src/database/base-pg.repository.ts`) for CRUD, `findPage` (OFFSET paging that always ends the sort on the id, with LIKE-escaped search and a caller sort taken only from an allow-list) and `transaction` with `afterCommit`. Inside a transaction pass `tx` to every call: `this.db` is another pooled connection, outside it.
+- **Constraints, not pre-checks**: insert, and map `isUniqueViolation` (23505) to 409 and `isForeignKeyViolation` (23503) to 400 (`src/database/pg-errors.ts`). Drizzle wraps the pg error, which these read through `cause`.
+- **Migrations**: after a schema change, `npm run db:generate -- --name=<what changed>`, read the generated `drizzle/<timestamp>_<name>/migration.sql`, and commit it. `npm run db:migrate` applies them in development; `npm run db:push` syncs a throwaway dev database without a migration. In production, `npm run db:migrate:prod` (`dist/migrate.js`, no drizzle-kit needed) is a release step run once before the new version starts, never at boot, where several instances would race. Ship `drizzle/` next to `dist/`.
+
+Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL: `DATABASE_URL` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs no database: its config supplies a placeholder `DATABASE_URL`, which the lazy pool never dials.
 
 ## Production data: NestJS Observe
 

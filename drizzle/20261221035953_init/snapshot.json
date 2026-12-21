@@ -1,0 +1,29 @@
+{
+  "type": "base",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "811cdea2-bc3d-4f49-94ae-692713c3f654",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_schema",
+      "statementTarget": [
+        "schema",
+        "app"
+      ],
+      "writes": [
+        "s|sch|app",
+        "n|sch|app",
+        "e|sch|app"
+      ]
+    }
+  ],
+  "ddl": [
+    {
+      "name": "app",
+      "entityType": "schemas"
+    }
+  ]
+}
