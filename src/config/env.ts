@@ -22,6 +22,23 @@ export const envSchema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).default(10),
   /** A statement running longer is cancelled by the server; 0 disables it. */
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
+
+  /**
+   * The cache's store: `redis://[:password@]host:6379[/db]`, or `rediss://`
+   * for TLS. One standalone Redis shared by every instance, so a `del` on one
+   * reaches them all.
+   */
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  /** Every cache key is `<namespace>::<key>`, so services sharing a Redis cannot collide. */
+  CACHE_NAMESPACE: z.string().min(1).default('genealogy'),
+  /**
+   * The default TTL of an entry, in milliseconds. Never 0 (no expiry): a
+   * `del` lost to a Redis outage is reported as done, and the TTL is then
+   * the only thing that ends the stale entry.
+   */
+  CACHE_TTL_MS: z.coerce.number().int().min(1).default(60_000),
+  /** A Redis command not answered by then is a miss (a read) or skipped (a write). */
+  CACHE_OPERATION_TIMEOUT_MS: z.coerce.number().int().min(1).default(250),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -2,48 +2,87 @@ import { envSchema } from './env.js';
 
 describe('envSchema', () => {
   const DATABASE_URL = 'postgres://user:secret@localhost:5432/genealogy_db';
+  const REDIS_URL = 'redis://localhost:6379';
+  const required = { DATABASE_URL, REDIS_URL };
 
   it('applies the defaults and coerces numbers from strings', () => {
     expect(
-      envSchema.parse({ DATABASE_URL, PORT: '4000', DB_POOL_MAX: '5' }),
+      envSchema.parse({ ...required, PORT: '4000', DB_POOL_MAX: '5' }),
     ).toEqual({
       NODE_ENV: 'development',
       PORT: 4000,
       DATABASE_URL,
       DB_POOL_MAX: 5,
       DB_STATEMENT_TIMEOUT_MS: 30_000,
+      REDIS_URL,
+      CACHE_NAMESPACE: 'genealogy',
+      CACHE_TTL_MS: 60_000,
+      CACHE_OPERATION_TIMEOUT_MS: 250,
     });
   });
 
-  it('requires DATABASE_URL', () => {
+  it('requires DATABASE_URL and REDIS_URL', () => {
     const result = envSchema.safeParse({});
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([
       ['DATABASE_URL'],
+      ['REDIS_URL'],
     ]);
   });
 
   it.each(['postgresql://u@h/db', 'postgres://u@h/db?sslmode=verify-full'])(
     'accepts %s',
     (url) => {
-      expect(envSchema.safeParse({ DATABASE_URL: url }).success).toBe(true);
+      expect(
+        envSchema.safeParse({ REDIS_URL, DATABASE_URL: url }).success,
+      ).toBe(true);
     },
   );
 
   it.each(['mysql://u@h/db', 'localhost:5432/db', 'not a url'])(
     'refuses %s',
     (url) => {
-      expect(envSchema.safeParse({ DATABASE_URL: url }).success).toBe(false);
+      expect(
+        envSchema.safeParse({ REDIS_URL, DATABASE_URL: url }).success,
+      ).toBe(false);
     },
   );
 
   it('refuses a pool of zero and a negative statement timeout', () => {
+    expect(envSchema.safeParse({ ...required, DB_POOL_MAX: '0' }).success).toBe(
+      false,
+    );
     expect(
-      envSchema.safeParse({ DATABASE_URL, DB_POOL_MAX: '0' }).success,
-    ).toBe(false);
-    expect(
-      envSchema.safeParse({ DATABASE_URL, DB_STATEMENT_TIMEOUT_MS: '-1' })
+      envSchema.safeParse({ ...required, DB_STATEMENT_TIMEOUT_MS: '-1' })
         .success,
     ).toBe(false);
+  });
+
+  it.each(['redis://localhost:6379/2', 'rediss://:secret@cache.internal:6380'])(
+    'accepts the Redis URL %s',
+    (url) => {
+      expect(
+        envSchema.safeParse({ DATABASE_URL, REDIS_URL: url }).success,
+      ).toBe(true);
+    },
+  );
+
+  it.each(['http://localhost:6379', 'localhost:6379'])(
+    'refuses the Redis URL %s',
+    (url) => {
+      expect(
+        envSchema.safeParse({ DATABASE_URL, REDIS_URL: url }).success,
+      ).toBe(false);
+    },
+  );
+
+  it('refuses an empty namespace, a TTL of 0 (never expires) and no timeout', () => {
+    for (const bad of [
+      { CACHE_NAMESPACE: '' },
+      { CACHE_TTL_MS: '0' },
+      { CACHE_OPERATION_TIMEOUT_MS: '0' },
+    ]) {
+      expect(envSchema.safeParse({ ...required, ...bad }).success).toBe(false);
+    }
   });
 });

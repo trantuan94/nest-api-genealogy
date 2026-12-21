@@ -42,7 +42,20 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 - **Constraints, not pre-checks**: insert, and map `isUniqueViolation` (23505) to 409 and `isForeignKeyViolation` (23503) to 400 (`src/database/pg-errors.ts`). Drizzle wraps the pg error, which these read through `cause`.
 - **Migrations**: after a schema change, `npm run db:generate -- --name=<what changed>`, read the generated `drizzle/<timestamp>_<name>/migration.sql`, and commit it. `npm run db:migrate` applies them in development; `npm run db:push` syncs a throwaway dev database without a migration. In production, `npm run db:migrate:prod` (`dist/migrate.js`, no drizzle-kit needed) is a release step run once before the new version starts, never at boot, where several instances would race. Ship `drizzle/` next to `dist/`.
 
-Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL: `DATABASE_URL` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs no database: its config supplies a placeholder `DATABASE_URL`, which the lazy pool never dials.
+
+
+## The cache
+
+`@nestjs/cache-manager` with `cache-manager` 7, as the NestJS caching docs set it up: `CacheModule.registerAsync({ isGlobal: true })` in `AppModule`, its options from `cacheOptionsFor` (`src/cache/cache-options.ts`), over ONE store: Redis through Keyv (`@keyv/redis`, `REDIS_URL`, standalone). There is no in-memory tier: a `del` would then clear only this instance's copy. Keys are `CACHE_NAMESPACE::<key>`; the client connects on the first cache operation.
+
+- **Inject `@Inject(CACHE_MANAGER) cache: Cache`** (both from `@nestjs/cache-manager`). Cache-aside is `cache.wrap(key, load, ttlMs)`: concurrent misses on one instance share one `load`. After every COMMITTED write that changes what an entry says, `cache.del(key)` / `cache.mdel(keys)` (after the transaction, e.g. from `afterCommit`). **TTLs are milliseconds**; `CACHE_TTL_MS` is the default, and never 0.
+- **An outage never fails a request, and never says so**: while Redis is down or partitioned, a read is a miss (the source answers), and a `set` or `del` is skipped but resolves as done. Each operation waits at most `CACHE_OPERATION_TIMEOUT_MS`; the failures are logged at most once per 5s. So a lost `del` is only ever ended by the TTL: cache only what may be stale for one TTL, and keep that TTL short. Readiness does not check Redis, since the app serves without it.
+- `preventStaleWrapWrites` stops a `wrap()` that loaded before a `del` from writing its old value back, on this instance only. Another instance's can; the TTL bounds it.
+- Values are JSON in Redis: a `Date` comes back as a string, a class instance as a plain object. Never cache a credential, nor anything per user under a key that does not name the user.
+- **`CacheInterceptor`** caches GET responses keyed by URL. Never on a route that answers per user or per record unless `trackBy()` puts the user in the key, nor on a route using `@Res()`.
+- Shutdown: `@nestjs/cache-manager` disconnects the store in `onApplicationShutdown`; `boundDisconnect` gives that 1s before destroying the socket, since Redis's QUIT never returns during a partition.
+
+Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
 ## Production data: NestJS Observe
 
