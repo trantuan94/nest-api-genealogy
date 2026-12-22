@@ -15,6 +15,23 @@ const duration = z
  *
  * Read them through `ConfigService<Env, true>`, which types `get` by key.
  */
+/**
+ * Express's `trust proxy`: `true`, `false`, a hop count, or addresses and
+ * names (`loopback`, `10.0.0.0/8`, comma-separated).
+ */
+const trustProxy = z
+  .string()
+  .min(1)
+  .transform((value): boolean | number | string =>
+    value === 'true'
+      ? true
+      : value === 'false'
+        ? false
+        : /^\d+$/.test(value)
+          ? Number(value)
+          : value,
+  );
+
 export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -25,6 +42,13 @@ export const envSchema = z.object({
    * everywhere but production, since no guard protects them.
    */
   OPENAPI_ENABLED: z.stringbool().optional(),
+  /**
+   * Which proxies' `X-Forwarded-For` to believe, so `req.ip` (what the rate
+   * limits count by) is the client's. Unset: none. Behind a load balancer
+   * without it, every client has the proxy's address and shares its limit;
+   * set too wide, a client picks its own address and escapes every limit.
+   */
+  TRUST_PROXY: trustProxy.optional(),
 
   /**
    * pino's level: the least severe written. Unset: `info` in production,

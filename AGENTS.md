@@ -68,6 +68,17 @@ Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:i
 - Validation: `StandardSchemaValidationPipe` is an `APP_PIPE`, so `@Body({ schema })`, `@Query({ schema })` and `@Param('id', { schema })` validate with Zod.
 - Tests: override `PasswordHasher` with `new PasswordHasher({ logN: 10 })` (the default costs ~0.3 s a hash); get tokens by signing in, or with `TokenService.issue(userId, { method: 'password' })`. `test/auth.integration.spec.ts` holds the races (the first admin, the last admin) on real PostgreSQL; the store runs the package's contract suite.
 
+## Rate limits
+
+`@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.
+
+- **Throttlers** (`THROTTLERS`, `throttles.ts`): `default`, 100 a minute per IP and route, everywhere; `auth`, 20 per IP and route per 15 minutes, only on `@AuthThrottle()` routes (sign-in 30); `account`, 10 per account and route per 15 minutes, on `@AuthThrottle({ perAccount })` — sign-in by email AND IP (by email alone, anyone could lock its owner out), the password change by the signed-in user. A new route that checks a credential or creates something takes `@AuthThrottle`.
+- 429 with `Retry-After` (seconds), which `AppThrottlerGuard` adds: a named throttler sets only `Retry-After-<name>`.
+- **Fails open**: while Redis is down or slower than `CACHE_OPERATION_TIMEOUT_MS`, requests pass uncounted, with a warning at most every 5s. The limits do not hold during an outage; sign-in does.
+- `/health/*` is `@SkipThrottle()`: an orchestrator answered 429 would take a healthy instance out.
+- **`TRUST_PROXY`**: behind a proxy, set it (a hop count, or the proxy's addresses) or every client has the proxy's IP and shares its limit. Never wider than the proxies you run: a client could then pick its own `X-Forwarded-For` and escape every limit.
+- Tests: the counts outlive a test; `test/auth.integration.spec.ts` deletes the `throttle` keys in `beforeEach`.
+
 ## Logs
 
 pino, through `nestjs-pino` (`src/logging/`): `LoggingModule` builds the logger and mounts pino-http on every route; `main.ts` installs it with `app.useLogger(app.get(Logger))`, and `bufferLogs` holds the boot's earlier lines until then. JSON per line at `info` in production, `pino-pretty` at `debug` in development, `silent` under test; `LOG_LEVEL` and `LOG_FORMAT` override (`pretty` needs the devDependency, so never in a production image). A config error at boot is still printed by Nest's default logger: there is no valid config to build pino from.

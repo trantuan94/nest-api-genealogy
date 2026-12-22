@@ -10,6 +10,7 @@ import {
 import { CurrentUser, Public, TokenService } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AuthThrottle } from '../throttling/throttles.js';
 import { toUserResponse } from '../users/user-response.js';
 import type { User } from '../users/user.js';
 import { UsersService } from '../users/users.service.js';
@@ -44,6 +45,7 @@ export class AuthController {
    * an `admin`. 409 when the email is taken.
    */
   @Public()
+  @AuthThrottle()
   @Post('sign-up')
   async signUp(@Body({ schema: signUpSchema }) body: SignUp) {
     return toUserResponse(await this.users.register(body));
@@ -56,6 +58,7 @@ export class AuthController {
    * single-use refresh token.
    */
   @Public()
+  @AuthThrottle({ perIp: 30, perAccount: 'email' })
   @Post('sign-in')
   @HttpCode(200)
   async signIn(@Body({ schema: signInSchema }) body: SignIn) {
@@ -72,6 +75,7 @@ export class AuthController {
    * sign-in, since two parties hold it.
    */
   @Public()
+  @AuthThrottle()
   @Post('refresh')
   @HttpCode(200)
   refresh(@Body({ schema: refreshTokenSchema }) body: RefreshTokenBody) {
@@ -108,6 +112,7 @@ export class AuthController {
    */
   @ApiBearerAuth()
   @Can.Anyone()
+  @AuthThrottle({ perAccount: 'user' })
   @Patch('me/password')
   @HttpCode(204)
   async changePassword(

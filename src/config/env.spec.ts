@@ -146,4 +146,23 @@ describe('envSchema', () => {
       ).toBe(false);
     }
   });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['1', 1],
+    ['loopback', 'loopback'],
+    ['10.0.0.0/8, 127.0.0.1', '10.0.0.0/8, 127.0.0.1'],
+  ])('reads TRUST_PROXY %j as Express does', (raw, parsed) => {
+    expect(envSchema.parse({ ...required, TRUST_PROXY: raw }).TRUST_PROXY).toBe(
+      parsed,
+    );
+  });
+
+  it('leaves TRUST_PROXY unset when absent, and refuses an empty one', () => {
+    expect(envSchema.parse(required).TRUST_PROXY).toBeUndefined();
+    expect(envSchema.safeParse({ ...required, TRUST_PROXY: '' }).success).toBe(
+      false,
+    );
+  });
 });
