@@ -13,6 +13,7 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -55,6 +56,8 @@ import { UsersModule } from './users/users.module.js';
     }),
     // Denies every handler that declares no `@Can()`, `@Can.Anyone()` or
     // `@Public()`.
+    // Rate limits, between the two: a per-user limit reads the user.
+    ThrottlingModule,
     AuthorizationModule.forRoot(),
     AuthModule,
     UsersModule,

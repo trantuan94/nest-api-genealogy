@@ -112,6 +112,7 @@ export const warnAtMostEvery = (
   logger: Pick<Logger, 'warn'>,
   intervalMs: number,
   now: () => number = Date.now,
+  what = 'Cache store failed, answering from the source',
 ) => {
   let last = -Infinity;
   let suppressed = 0;
@@ -124,9 +125,7 @@ export const warnAtMostEvery = (
     const reason = error instanceof Error ? error.message : String(error);
     const more =
       suppressed > 0 ? ` (${suppressed} more since the last warning)` : '';
-    logger.warn(
-      `Cache store failed, answering from the source: ${reason}${more}`,
-    );
+    logger.warn(`${what}: ${reason}${more}`);
     last = at;
     suppressed = 0;
   };

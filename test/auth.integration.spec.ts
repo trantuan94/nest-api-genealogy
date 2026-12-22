@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
+import { createClient } from '@redis/client';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
@@ -38,8 +39,22 @@ describe('Authentication and roles (integration)', () => {
     db = app.get<Database>(getDrizzleToken());
   });
 
+  /** The rate limits' counts outlive a test, in Redis: each starts with none. */
+  const clearRateLimits = async () => {
+    const redis = await createClient({ url: process.env.REDIS_URL }).connect();
+    try {
+      const keys = await redis.keys(
+        `${process.env.CACHE_NAMESPACE}:throttle:*`,
+      );
+      if (keys.length > 0) await redis.del(keys);
+    } finally {
+      redis.destroy();
+    }
+  };
+
   beforeEach(async () => {
     await db.execute(sql`truncate app.users, app.refresh_tokens`);
+    await clearRateLimits();
   });
 
   afterAll(async () => {
@@ -478,6 +493,55 @@ describe('Authentication and roles (integration)', () => {
       await narrow.close();
     }
   }, 30_000);
+
+  describe('rate limits', () => {
+    const attempt = (email: string, password = 'wrong password') =>
+      http().post('/auth/sign-in').send({ email, password });
+
+    it('limits sign-in attempts per email and IP, saying when to retry', async () => {
+      for (let i = 0; i < 10; i += 1)
+        await attempt('an@example.com').expect(401);
+      const refused = await attempt('an@example.com').expect(429);
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+      // The right password too, while the block lasts.
+      await attempt('an@example.com', PASSWORD).expect(429);
+      // Another email from the same address is still answered.
+      await attempt('other@example.com').expect(401);
+    });
+
+    it('limits sign-in attempts per IP across emails', async () => {
+      for (let i = 0; i < 30; i += 1) {
+        await attempt(`spray${i}@example.com`).expect(401);
+      }
+      await attempt('fresh@example.com').expect(429);
+    });
+
+    it('limits sign-ups per IP', async () => {
+      for (let i = 0; i < 20; i += 1)
+        await signUp(`new${i}@example.com`).expect(201);
+      await signUp('one-more@example.com').expect(429);
+    });
+
+    it('limits password guesses per signed-in account, not across accounts', async () => {
+      const first = await account('first@example.com');
+      const second = await account('second@example.com');
+      const guess = (token: string) =>
+        http().patch('/auth/me/password').set(bearer(token)).send({
+          currentPassword: 'a guess',
+          newPassword: 'a brand new secret',
+        });
+      for (let i = 0; i < 10; i += 1)
+        await guess(first.accessToken).expect(401);
+      await guess(first.accessToken).expect(429);
+      await guess(second.accessToken).expect(401);
+    });
+
+    it('never limits the probes', async () => {
+      for (let i = 0; i < 105; i += 1) {
+        await http().get('/health/liveness').expect(200);
+      }
+    });
+  });
 
   it('keeps the probes and the root open', async () => {
     await http().get('/health/liveness').expect(200);
