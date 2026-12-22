@@ -83,7 +83,13 @@ export class RedisThrottlerStorage
       url: env.REDIS_URL,
       // Offline, a command fails at once rather than waiting in a queue.
       disableOfflineQueue: true,
-      commandOptions: { timeout: env.CACHE_OPERATION_TIMEOUT_MS },
+      // `rejectInFlight`: without it the timeout spares a command already
+      // written, so a Redis that stops answering on an open connection
+      // (a partition) would hold every limited request.
+      commandOptions: {
+        timeout: env.CACHE_OPERATION_TIMEOUT_MS,
+        rejectInFlight: true,
+      },
       socket: {
         connectTimeout: Math.max(env.CACHE_OPERATION_TIMEOUT_MS, 1000),
       },
