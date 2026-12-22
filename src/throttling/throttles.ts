@@ -3,7 +3,12 @@ import {
   type ExecutionContext,
   SetMetadata,
 } from '@nestjs/common';
-import { Throttle, type ThrottlerOptions } from '@nestjs/throttler';
+import {
+  DEFAULT_IPV6_SUBNET_PREFIX,
+  normalizeIp,
+  Throttle,
+  type ThrottlerOptions,
+} from '@nestjs/throttler';
 import { normalizeEmail } from '../users/user.js';
 
 /** The window of every `@AuthThrottle` limit. */
@@ -49,6 +54,14 @@ interface TrackedRequest {
   user?: { id: string };
 }
 
+/**
+ * The address as the package's own tracker counts it: an IPv6 address by its
+ * /64, which one client holds whole (counted by the full address, it could
+ * take a fresh one per attempt), an IPv4-mapped one as the IPv4.
+ */
+const addressOf = (req: TrackedRequest) =>
+  normalizeIp(req.ip ?? '', DEFAULT_IPV6_SUBNET_PREFIX);
+
 // Throttling runs before validation: the body may hold anything.
 const emailOf = (req: TrackedRequest) =>
   typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
@@ -57,7 +70,9 @@ const accountTracker = (
   req: TrackedRequest,
   by: NonNullable<AuthThrottleOptions['perAccount']>,
 ) =>
-  by === 'user' ? `user:${req.user?.id}` : `ip:${req.ip}:email:${emailOf(req)}`;
+  by === 'user'
+    ? `user:${req.user?.id}`
+    : `ip:${addressOf(req)}:email:${emailOf(req)}`;
 
 /**
  * - `default`: 100 requests a minute per IP and route, everywhere but where

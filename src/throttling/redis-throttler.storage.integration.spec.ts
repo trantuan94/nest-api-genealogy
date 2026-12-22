@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
+import { silenceableProxyTo } from '../../test/support/silenceable-proxy.js';
 import { RedisThrottlerStorage } from './redis-throttler.storage.js';
 
 /**
@@ -102,6 +103,28 @@ describe('RedisThrottlerStorage (integration)', () => {
     } finally {
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve) => silent.close(resolve));
+    }
+  });
+
+  it('lets requests through within the timeout when Redis stops answering on an open connection', async () => {
+    const proxy = await silenceableProxyTo(new URL(process.env.REDIS_URL!));
+    try {
+      const { storage } = storageAt(proxy.url);
+      const hit = () => storage.increment('k', 60_000, 5, 60_000);
+      await expect(hit()).resolves.toMatchObject({ totalHits: 1 });
+
+      // A partition: the connection stays open and nothing answers.
+      proxy.silence();
+      for (let i = 0; i < 2; i += 1) {
+        const started = Date.now();
+        await expect(hit()).resolves.toMatchObject({
+          isBlocked: false,
+          totalHits: 0,
+        });
+        expect(Date.now() - started).toBeLessThan(TIMEOUT_MS + 300);
+      }
+    } finally {
+      proxy.close();
     }
   });
 });
