@@ -1,44 +1,122 @@
-import { Injectable } from '@nestjs/common';
-import { PasswordHasher } from '@nestjs/authentication';
+import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  type IssuedTokens,
+  PasswordHasher,
+  TokenService,
+} from '@nestjs/authentication';
+import { and, eq } from 'drizzle-orm';
+import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
 import { normalizeEmail, type User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
+import { users } from '../users/users.table.js';
 
+/** A password checked against `passwordHash`, the hash stored at the time. */
+export interface PasswordProven {
+  user: User;
+  passwordHash: string;
+}
+
+/**
+ * Signing in and changing a password. Both decide on a read of the account
+ * (its hash, its status) and then issue or revoke tokens, so each re-checks
+ * that read under the session lock (`sessionLockKey`) before acting: a
+ * sign-in proven against a password that a concurrent change has replaced
+ * would otherwise get tokens AFTER that change revoked them all.
+ */
 @Injectable()
 export class CredentialsService {
   constructor(
     private readonly users: UsersRepository,
     private readonly passwordHasher: PasswordHasher,
+    private readonly tokens: TokenService,
   ) {}
 
   /**
-   * The account, or null. The password is checked FIRST, against a dummy hash
-   * when there is no account, so an unknown email takes as long as a wrong
-   * password; a disabled account answers the same way.
+   * The account and the hash the password was checked against, or null. The
+   * password is checked FIRST, against a dummy hash when there is no account,
+   * so an unknown email takes as long as a wrong password; a disabled account
+   * answers the same way.
    */
-  async verify(email: string, password: string): Promise<User | null> {
+  async verify(
+    email: string,
+    password: string,
+  ): Promise<PasswordProven | null> {
     const found = await this.users.findCredentials(normalizeEmail(email));
     const valid = await this.passwordHasher.verify(
       password,
       found?.passwordHash,
     );
     if (!valid || !found || found.user.status !== 'active') return null;
-    if (this.passwordHasher.needsRehash(found.passwordHash)) {
-      await this.users.updateById(found.user.id, {
-        passwordHash: await this.passwordHasher.hash(password),
-      });
-    }
-    return found.user;
+    return found;
   }
 
-  /** Whether `password` is the account's current one. */
-  async matches(userId: string, password: string): Promise<boolean> {
-    const hash = await this.users.findPasswordHash(userId);
-    return this.passwordHasher.verify(password, hash);
-  }
-
-  async replacePassword(userId: string, password: string): Promise<void> {
-    await this.users.updateById(userId, {
-      passwordHash: await this.passwordHasher.hash(password),
+  /**
+   * Tokens for the right password, or null. Issued under the session lock,
+   * and only while the account still has the hash the password was proven
+   * against and is still active.
+   */
+  async signIn(email: string, password: string): Promise<IssuedTokens | null> {
+    const proven = await this.verify(email, password);
+    if (!proven) return null;
+    // Hashed outside the lock: ~0.3 s, which it must not span.
+    const rehashed = this.passwordHasher.needsRehash(proven.passwordHash)
+      ? await this.passwordHasher.hash(password)
+      : undefined;
+    return this.users.transaction(async (tx) => {
+      await advisoryXactLock(tx, sessionLockKey(proven.user.id));
+      const current = await this.users.findCredentialsById(proven.user.id, tx);
+      if (
+        current?.passwordHash !== proven.passwordHash ||
+        current.user.status !== 'active'
+      ) {
+        return null;
+      }
+      if (rehashed) {
+        await this.users.updateById(
+          proven.user.id,
+          { passwordHash: rehashed },
+          tx,
+        );
+      }
+      return this.tokens.issue(proven.user.id, { method: 'password' });
     });
+  }
+
+  /**
+   * Replaces the password when `currentPassword` is right (false otherwise),
+   * and ends every refresh token of the account, both under the session lock.
+   * 409 when another change replaced the password since it was checked.
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<boolean> {
+    const found = await this.users.findCredentialsById(userId);
+    if (
+      !(await this.passwordHasher.verify(currentPassword, found?.passwordHash))
+    ) {
+      return false;
+    }
+    const provenHash = found!.passwordHash;
+    const passwordHash = await this.passwordHasher.hash(newPassword);
+    await this.users.transaction(async (tx) => {
+      await advisoryXactLock(tx, sessionLockKey(userId));
+      const [changed] = await this.users.update(
+        and(eq(users.id, userId), eq(users.passwordHash, provenHash))!,
+        { passwordHash },
+        tx,
+      );
+      if (!changed) {
+        throw new ConflictException(
+          'The password was changed meanwhile: sign in again',
+        );
+      }
+      // Inside the lock, before the new hash commits: a sign-in waiting on
+      // the lock then reads the new hash and is refused, and one that held
+      // the lock first has already saved the token this revokes.
+      await this.tokens.revokeAll(userId);
+    });
+    return true;
   }
 }

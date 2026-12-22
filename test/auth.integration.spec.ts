@@ -72,7 +72,40 @@ describe('Authentication and roles (integration)', () => {
       if (await done()) return;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    throw new Error('timed out waiting for the sign-ups to block');
+    throw new Error('timed out waiting for the requests to block');
+  };
+
+  /** Resolves once `count` backends wait on a lock. */
+  const blocked = (count: number) =>
+    waitUntil(async () => {
+      // Asked outside the gate's transaction, which would see one snapshot.
+      const { rows } = await db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'`,
+      );
+      return rows[0]!.waiting >= count;
+    });
+
+  /**
+   * Holds the advisory lock `key` on a connection of its own while `run`
+   * starts requests and acts; commits, so they go on, before `run` awaits
+   * them. `run` gets the open connection and a `release` to call.
+   */
+  const withGate = async (
+    key: string,
+    run: (gate: Client, release: () => Promise<void>) => Promise<void>,
+  ) => {
+    const gate = new Client({ connectionString: process.env.DATABASE_URL });
+    await gate.connect();
+    try {
+      await gate.query('begin');
+      await gate.query('select pg_advisory_xact_lock(hashtext($1))', [key]);
+      await run(gate, async () => {
+        await gate.query('commit');
+      });
+    } finally {
+      await gate.end();
+    }
   };
 
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -302,6 +335,103 @@ describe('Authentication and roles (integration)', () => {
       .send({ email: 'an@example.com', password: PASSWORD })
       .expect(401);
     await signIn('an@example.com', 'a brand new secret');
+  });
+
+  it.each([
+    ['its password was changed', "password_hash = 'replaced'"],
+    ['it was disabled', "status = 'disabled'"],
+  ])(
+    'issues no tokens to a sign-in proven just before %s',
+    async (_, change) => {
+      const me = await account('an@example.com');
+      await withGate(`session:${me.id}`, async (gate, release) => {
+        const signingIn = http()
+          .post('/auth/sign-in')
+          .send({ email: 'an@example.com', password: PASSWORD })
+          .then((r) => r.status);
+        // Its password is checked; it waits to issue.
+        await blocked(1);
+        // What a change does under that lock: write, then revoke.
+        await gate.query(`update app.users set ${change} where id = $1`, [
+          me.id,
+        ]);
+        await gate.query(
+          'update app.refresh_tokens set revoked = true where user_id = $1',
+          [me.id],
+        );
+        await release();
+        expect(await signingIn).toBe(401);
+      });
+    },
+  );
+
+  it('leaves no live refresh token when a disable meets a sign-in', async () => {
+    const admin = await account('admin@example.com');
+    const member = await account('member@example.com');
+    await withGate(`session:${member.id}`, async (_, release) => {
+      const signingIn = http()
+        .post('/auth/sign-in')
+        .send({ email: 'member@example.com', password: PASSWORD })
+        .then((r) => r.status);
+      await blocked(1);
+      const disabling = http()
+        .patch(`/users/${member.id}/status`)
+        .set(bearer(admin.accessToken))
+        .send({ status: 'disabled' })
+        .then((r) => r.status);
+      // The disable waits for the session too.
+      await blocked(2);
+      await release();
+      expect(await disabling).toBe(200);
+      await signingIn;
+    });
+    const { rows } = await db.execute<{ live: number }>(
+      sql`select count(*)::int as live from app.refresh_tokens
+           where user_id = ${member.id} and not revoked`,
+    );
+    expect(rows[0]?.live).toBe(0);
+  });
+
+  it('answers 409 to the second of two password changes proven at once', async () => {
+    const me = await account('an@example.com');
+    await withGate(`session:${me.id}`, async (_, release) => {
+      const changes = ['first new secret', 'second new secret'].map(
+        (newPassword) =>
+          http()
+            .patch('/auth/me/password')
+            .set(bearer(me.accessToken))
+            .send({ currentPassword: PASSWORD, newPassword })
+            .then((r) => r.status),
+      );
+      await blocked(2);
+      await release();
+      expect((await Promise.all(changes)).sort((a, b) => a - b)).toEqual([
+        204, 409,
+      ]);
+    });
+  });
+
+  it('saves no live token for a refresh in flight while the account is revoked', async () => {
+    const me = await account('an@example.com');
+    await withGate(`refresh-tokens:user:${me.id}`, async (gate, release) => {
+      const refreshing = http()
+        .post('/auth/refresh')
+        .send({ refreshToken: me.refreshToken })
+        .then((r) => r);
+      // The old token is spent; saving the new one waits.
+      await blocked(1);
+      await gate.query(
+        'update app.refresh_tokens set revoked = true where user_id = $1',
+        [me.id],
+      );
+      await release();
+      const { status, body } = await refreshing;
+      expect(status).toBe(200);
+      await http()
+        .post('/auth/refresh')
+        .send({ refreshToken: (body as { refreshToken: string }).refreshToken })
+        .expect(401);
+    });
   });
 
   it('keeps the probes and the root open', async () => {

@@ -12,6 +12,7 @@ import type {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
+import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
 import type { Role } from './roles.js';
 import { normalizeEmail, type User } from './user.js';
 import { UsersRepository } from './users.repository.js';
@@ -132,16 +133,20 @@ export class UsersService {
    * since every request loads the account (`JwtAuth`).
    */
   async setStatus(id: string, status: UserStatus): Promise<User> {
-    const updated = await this.users.transaction(async (tx) => {
+    return this.users.transaction(async (tx) => {
+      // Admins first, then the session: the only order both are taken in.
       await tx.execute(ADMINS_LOCK);
+      await advisoryXactLock(tx, sessionLockKey(id));
       const user = await this.lockedTarget(id, tx);
       if (status !== 'active') await this.assertNotLastAdmin(user, tx);
-      return (await this.users.updateById(id, { status }, tx))!;
+      const updated = (await this.users.updateById(id, { status }, tx))!;
+      // Under the session lock, before the status commits: a sign-in waiting
+      // on the lock then reads `disabled`, and one that held it first has
+      // already saved the token this revokes. A failure rolls the status
+      // back; revoking for a write that then fails costs a sign-in.
+      if (status !== 'active') await this.tokens.revokeAll(id);
+      return updated;
     });
-    // After the commit, and awaited: a failure fails the request, and a
-    // retry repeats both halves.
-    if (status !== 'active') await this.tokens.revokeAll(id);
-    return updated;
   }
 
   private async lockedTarget(id: string, tx: DrizzleTx): Promise<User> {
