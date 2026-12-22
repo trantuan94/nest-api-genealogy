@@ -6,7 +6,8 @@ import {
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, isNull, lt } from 'drizzle-orm';
-import type { Database } from '../database/database.js';
+import { ambientTransaction } from '../database/ambient-transaction.js';
+import type { Database, Executor } from '../database/database.js';
 import { advisoryXactLock } from '../database/pg-locks.js';
 import { refreshTokens } from './refresh-tokens.table.js';
 
@@ -21,6 +22,12 @@ import { refreshTokens } from './refresh-tokens.table.js';
  * the user's and the family's lock and checks for a revocation under them,
  * and each revocation takes the lock of what it revokes: whichever commits
  * second sees the other.
+ *
+ * Every method runs on the ambient transaction when there is one
+ * (`withAmbientTransaction`): a sign-in or a revocation calls `TokenService`
+ * while holding a pooled connection and the session lock, and must not wait
+ * for a second connection. Its writes then commit, or roll back, with the
+ * caller's.
  */
 @Injectable()
 export class DrizzleRefreshTokenStore implements RefreshTokenStore {
@@ -31,8 +38,12 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
     storage.registerSource({ refreshTokens: this });
   }
 
+  private get executor(): Executor {
+    return ambientTransaction() ?? this.db;
+  }
+
   async getRefreshToken(id: string): Promise<RefreshTokenRecord | undefined> {
-    const [row] = await this.db
+    const [row] = await this.executor
       .select()
       .from(refreshTokens)
       .where(eq(refreshTokens.id, id))
@@ -56,7 +67,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
    * already revoked is saved revoked: the revocation covers it.
    */
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    await this.executor.transaction(async (tx) => {
       // Always user, then family: the only order anything takes both in.
       await advisoryXactLock(tx, userLockKey(record.userId));
       await advisoryXactLock(tx, familyLockKey(record.familyId));
@@ -93,7 +104,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
    * one sets `used_at` and gets `true`; the others are a reuse.
    */
   async markRefreshTokenUsed(id: string, at: Date): Promise<boolean> {
-    const rows = await this.db
+    const rows = await this.executor
       .update(refreshTokens)
       .set({ usedAt: at })
       .where(and(eq(refreshTokens.id, id), isNull(refreshTokens.usedAt)))
@@ -102,7 +113,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeRefreshTokenFamily(familyId: string): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    await this.executor.transaction(async (tx) => {
       await advisoryXactLock(tx, familyLockKey(familyId));
       await tx
         .update(refreshTokens)
@@ -112,7 +123,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 
   async isRefreshTokenFamilyRevoked(familyId: string): Promise<boolean> {
-    const [row] = await this.db
+    const [row] = await this.executor
       .select({ id: refreshTokens.id })
       .from(refreshTokens)
       .where(
@@ -126,7 +137,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
-    await this.db.transaction(async (tx) => {
+    await this.executor.transaction(async (tx) => {
       await advisoryXactLock(tx, userLockKey(userId));
       await tx
         .update(refreshTokens)
@@ -136,8 +147,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 }
 
-// Not `sessionLockKey`: a password change holds that one on another
-// connection while it calls `revokeUserRefreshTokens`, which would then wait
-// for itself.
+// The store's own keys, not `sessionLockKey`: a refresh takes them with no
+// session lock held, so the store cannot rely on its callers' locks.
 const userLockKey = (userId: string) => `refresh-tokens:user:${userId}`;
 const familyLockKey = (familyId: string) => `refresh-tokens:family:${familyId}`;

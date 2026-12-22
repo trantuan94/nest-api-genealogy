@@ -12,6 +12,7 @@ import type {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
+import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
 import type { Role } from './roles.js';
 import { normalizeEmail, type User } from './user.js';
@@ -133,20 +134,22 @@ export class UsersService {
    * since every request loads the account (`JwtAuth`).
    */
   async setStatus(id: string, status: UserStatus): Promise<User> {
-    return this.users.transaction(async (tx) => {
-      // Admins first, then the session: the only order both are taken in.
-      await tx.execute(ADMINS_LOCK);
-      await advisoryXactLock(tx, sessionLockKey(id));
-      const user = await this.lockedTarget(id, tx);
-      if (status !== 'active') await this.assertNotLastAdmin(user, tx);
-      const updated = (await this.users.updateById(id, { status }, tx))!;
-      // Under the session lock, before the status commits: a sign-in waiting
-      // on the lock then reads `disabled`, and one that held it first has
-      // already saved the token this revokes. A failure rolls the status
-      // back; revoking for a write that then fails costs a sign-in.
-      if (status !== 'active') await this.tokens.revokeAll(id);
-      return updated;
-    });
+    return this.users.transaction((tx) =>
+      withAmbientTransaction(tx, async () => {
+        // Admins first, then the session: the only order both are taken in.
+        await tx.execute(ADMINS_LOCK);
+        await advisoryXactLock(tx, sessionLockKey(id));
+        const user = await this.lockedTarget(id, tx);
+        if (status !== 'active') await this.assertNotLastAdmin(user, tx);
+        const updated = (await this.users.updateById(id, { status }, tx))!;
+        // On this transaction, under the session lock: the revocation commits
+        // with the status, and a failure rolls both back. A sign-in waiting on
+        // the lock then reads `disabled`, and one that held it first has saved
+        // the token this revokes.
+        if (status !== 'active') await this.tokens.revokeAll(id);
+        return updated;
+      }),
+    );
   }
 
   private async lockedTarget(id: string, tx: DrizzleTx): Promise<User> {

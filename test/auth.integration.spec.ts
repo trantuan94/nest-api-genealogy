@@ -434,6 +434,51 @@ describe('Authentication and roles (integration)', () => {
     });
   });
 
+  it('signs in, changes a password and disables an account on a one-connection pool', async () => {
+    // Anything that takes a second pooled connection while it holds a
+    // transaction waits for itself, until the pool's checkout timeout (5s).
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PasswordHasher)
+      .useValue(new PasswordHasher({ logN: 10 }))
+      .overrideProvider(getDrizzleToken())
+      .useValue(
+        drizzle({
+          connection: { connectionString: process.env.DATABASE_URL, max: 1 },
+        }),
+      )
+      .compile();
+    const narrow = moduleRef.createNestApplication();
+    await narrow.init();
+    try {
+      const at = () => request(narrow.getHttpServer());
+      const signUpAt = (email: string) =>
+        at()
+          .post('/auth/sign-up')
+          .send({ email, password: PASSWORD, displayName: 'x' })
+          .expect(201);
+      const signInAt = async (email: string, password = PASSWORD) =>
+        (await at().post('/auth/sign-in').send({ email, password }).expect(200))
+          .body as { accessToken: string };
+
+      await signUpAt('admin@example.com');
+      const { body: member } = await signUpAt('member@example.com');
+      const admin = await signInAt('admin@example.com');
+      const own = await signInAt('member@example.com');
+      await at()
+        .patch('/auth/me/password')
+        .set(bearer(own.accessToken))
+        .send({ currentPassword: PASSWORD, newPassword: 'a brand new secret' })
+        .expect(204);
+      await at()
+        .patch(`/users/${(member as { id: string }).id}/status`)
+        .set(bearer(admin.accessToken))
+        .send({ status: 'disabled' })
+        .expect(200);
+    } finally {
+      await narrow.close();
+    }
+  }, 30_000);
+
   it('keeps the probes and the root open', async () => {
     await http().get('/health/liveness').expect(200);
     await http().get('/health/readiness').expect(200);
