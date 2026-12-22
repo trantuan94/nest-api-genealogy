@@ -19,14 +19,18 @@ export const envSchema = z.object({
   OPENAPI_ENABLED: z.stringbool().optional(),
 
   /**
-   * The least severe level written: `debug` writes debug and everything more
-   * severe. Unset: `log` in production, `debug` elsewhere.
+   * pino's level: the least severe written. Unset: `info` in production,
+   * `silent` under test, `debug` elsewhere.
    */
   LOG_LEVEL: z
-    .enum(['verbose', 'debug', 'log', 'warn', 'error', 'fatal'])
+    .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
     .optional(),
-  /** `json`: one JSON object per line, for a collector. Unset: `json` in production, `text` elsewhere. */
-  LOG_FORMAT: z.enum(['text', 'json']).optional(),
+  /**
+   * `json`: one JSON object per line, for a collector. `pretty`: pino-pretty,
+   * a devDependency, so never in a production image. Unset: `pretty` in
+   * development, `json` elsewhere.
+   */
+  LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
 
   /**
    * `postgres://user:password@host:5432/db`. TLS is part of the URL
