@@ -57,6 +57,15 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 
 Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
+## Logs
+
+The built-in `ConsoleLogger`, as the NestJS logger docs configure it (`src/logging/logger.ts`): one JSON object per line in production (errors on stderr, the rest on stdout), readable text elsewhere; from `log` up in production, `debug` up elsewhere. `LOG_FORMAT` and `LOG_LEVEL` override both. `main.ts` installs it with `app.useLogger` once the config is validated, and `bufferLogs` holds the boot's earlier lines until then. A config error at boot is still printed by Nest's default logger, since there is no valid config to build ours from.
+
+- **Log through `new Logger(MyClass.name)`**, never `console`. Pass values as structured params, `this.logger.log('Person created', { personId })`: they land in `params`, queryable by a collector. Errors: `this.logger.error('Could not …', error.stack)`.
+- **Redaction masks params and logged objects only**: keys in `REDACTED_KEYS` (password, token, authorization, …) at any depth, any case. A STRING message is printed as is: never interpolate anything that could be a secret or personal data into it. A new credential-like field name goes into `REDACTED_KEYS`.
+- **Access log**: `AccessLogMiddleware` (`LoggingModule`, every route) writes one `HTTP` line per answered request with `method`, `path`, `status` and `durationMs`. 5xx is an error, 4xx a warning, an abandoned request `aborted`. The path is logged WITHOUT its query string, and no header or body is logged. `/health/*` is left out: probes would bury the rest.
+- Unhandled exceptions are logged by Nest itself (`ExceptionsHandler`), with their stack.
+
 ## OpenAPI
 
 `@nestjs/swagger`, as the NestJS docs set it up: `setupOpenApi` (`src/openapi/openapi.ts`, called from `main.ts` before `listen`) mounts Swagger UI at `/docs`, the document at `/docs-json` and `/docs-yaml`, built by a document factory on first request. `SwaggerModule.setup` serves outside Nest's router, so no guard protects those paths: they are served everywhere but production, unless `OPENAPI_ENABLED` says otherwise.

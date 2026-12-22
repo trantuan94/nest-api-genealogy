@@ -19,6 +19,16 @@ export const envSchema = z.object({
   OPENAPI_ENABLED: z.stringbool().optional(),
 
   /**
+   * The least severe level written: `debug` writes debug and everything more
+   * severe. Unset: `log` in production, `debug` elsewhere.
+   */
+  LOG_LEVEL: z
+    .enum(['verbose', 'debug', 'log', 'warn', 'error', 'fatal'])
+    .optional(),
+  /** `json`: one JSON object per line, for a collector. Unset: `json` in production, `text` elsewhere. */
+  LOG_FORMAT: z.enum(['text', 'json']).optional(),
+
+  /**
    * `postgres://user:password@host:5432/db`. TLS is part of the URL
    * (`?sslmode=verify-full`), so the application and drizzle-kit, which both
    * read this one value, cannot connect differently.
