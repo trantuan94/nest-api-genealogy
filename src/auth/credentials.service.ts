@@ -5,6 +5,7 @@ import {
   TokenService,
 } from '@nestjs/authentication';
 import { and, eq } from 'drizzle-orm';
+import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
 import { normalizeEmail, type User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
@@ -62,24 +63,31 @@ export class CredentialsService {
     const rehashed = this.passwordHasher.needsRehash(proven.passwordHash)
       ? await this.passwordHasher.hash(password)
       : undefined;
-    return this.users.transaction(async (tx) => {
-      await advisoryXactLock(tx, sessionLockKey(proven.user.id));
-      const current = await this.users.findCredentialsById(proven.user.id, tx);
-      if (
-        current?.passwordHash !== proven.passwordHash ||
-        current.user.status !== 'active'
-      ) {
-        return null;
-      }
-      if (rehashed) {
-        await this.users.updateById(
+    // The token is saved on this transaction (`withAmbientTransaction`), so
+    // no second pooled connection is needed while the lock is held.
+    return this.users.transaction((tx) =>
+      withAmbientTransaction(tx, async () => {
+        await advisoryXactLock(tx, sessionLockKey(proven.user.id));
+        const current = await this.users.findCredentialsById(
           proven.user.id,
-          { passwordHash: rehashed },
           tx,
         );
-      }
-      return this.tokens.issue(proven.user.id, { method: 'password' });
-    });
+        if (
+          current?.passwordHash !== proven.passwordHash ||
+          current.user.status !== 'active'
+        ) {
+          return null;
+        }
+        if (rehashed) {
+          await this.users.updateById(
+            proven.user.id,
+            { passwordHash: rehashed },
+            tx,
+          );
+        }
+        return this.tokens.issue(proven.user.id, { method: 'password' });
+      }),
+    );
   }
 
   /**
@@ -100,23 +108,26 @@ export class CredentialsService {
     }
     const provenHash = found!.passwordHash;
     const passwordHash = await this.passwordHasher.hash(newPassword);
-    await this.users.transaction(async (tx) => {
-      await advisoryXactLock(tx, sessionLockKey(userId));
-      const [changed] = await this.users.update(
-        and(eq(users.id, userId), eq(users.passwordHash, provenHash))!,
-        { passwordHash },
-        tx,
-      );
-      if (!changed) {
-        throw new ConflictException(
-          'The password was changed meanwhile: sign in again',
+    await this.users.transaction((tx) =>
+      withAmbientTransaction(tx, async () => {
+        await advisoryXactLock(tx, sessionLockKey(userId));
+        const [changed] = await this.users.update(
+          and(eq(users.id, userId), eq(users.passwordHash, provenHash))!,
+          { passwordHash },
+          tx,
         );
-      }
-      // Inside the lock, before the new hash commits: a sign-in waiting on
-      // the lock then reads the new hash and is refused, and one that held
-      // the lock first has already saved the token this revokes.
-      await this.tokens.revokeAll(userId);
-    });
+        if (!changed) {
+          throw new ConflictException(
+            'The password was changed meanwhile: sign in again',
+          );
+        }
+        // On this transaction, under the lock: the revocation commits with the
+        // new hash. A sign-in waiting on the lock then reads the new hash and is
+        // refused, and one that held the lock first has saved the token this
+        // revokes.
+        await this.tokens.revokeAll(userId);
+      }),
+    );
     return true;
   }
 }
