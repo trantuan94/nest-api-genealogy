@@ -103,4 +103,16 @@ describe('envSchema', () => {
       envSchema.safeParse({ ...required, OPENAPI_ENABLED: 'maybe' }).success,
     ).toBe(false);
   });
+
+  it('accepts a log level and format, and refuses others', () => {
+    expect(
+      envSchema.parse({ ...required, LOG_LEVEL: 'warn', LOG_FORMAT: 'json' }),
+    ).toMatchObject({ LOG_LEVEL: 'warn', LOG_FORMAT: 'json' });
+    expect(
+      envSchema.safeParse({ ...required, LOG_LEVEL: 'loud' }).success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({ ...required, LOG_FORMAT: 'xml' }).success,
+    ).toBe(false);
+  });
 });

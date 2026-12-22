@@ -57,6 +57,15 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 
 Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
+## Logs
+
+pino, through `nestjs-pino` (`src/logging/`): `LoggingModule` builds the logger and mounts pino-http on every route; `main.ts` installs it with `app.useLogger(app.get(Logger))`, and `bufferLogs` holds the boot's earlier lines until then. JSON per line at `info` in production, `pino-pretty` at `debug` in development, `silent` under test; `LOG_LEVEL` and `LOG_FORMAT` override (`pretty` needs the devDependency, so never in a production image). A config error at boot is still printed by Nest's default logger: there is no valid config to build pino from.
+
+- **Log through `new Logger(MyClass.name)`** (from `@nestjs/common`), never `console`: it writes through pino, with `context` and, inside a request, its `req.id`. **Structured fields go FIRST**: `this.logger.log({ personId }, 'Person created')`. nestjs-pino reads the LAST argument as the context, so `log('Person created', { personId })` loses the object. Errors: `this.logger.error('Could not …', error.stack)`, or the `Error` itself first.
+- **Redaction is by PATH** (`REDACTED_PATHS`): a top-level `password`/`token`/`secret`, and `*.password`, `*.token`, `*.apiKey`, … one level into a logged object, not deeper. A string message is never masked: never interpolate anything that could be a secret or personal data into it. A new credential-like field is a new entry.
+- **Access log**: one line per answered request, `GET /people 200`, with `req: { id, method, path }`, `res: { statusCode }` and `responseTime`; 5xx `error`, 4xx `warn`. The path is logged WITHOUT its query string, and no header or body is logged. `/health/*` is left out.
+- **Request id**: a UUID made per request, on every line of it (`req.id`) and on its response (`X-Request-Id`). An inbound `X-Request-Id` is not adopted.
+
 ## OpenAPI
 
 `@nestjs/swagger`, as the NestJS docs set it up: `setupOpenApi` (`src/openapi/openapi.ts`, called from `main.ts` before `listen`) mounts Swagger UI at `/docs`, the document at `/docs-json` and `/docs-yaml`, built by a document factory on first request. `SwaggerModule.setup` serves outside Nest's router, so no guard protects those paths: they are served everywhere but production, unless `OPENAPI_ENABLED` says otherwise.
