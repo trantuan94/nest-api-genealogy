@@ -1,3 +1,5 @@
+import { type Logger, symbols } from 'pino';
+
 /**
  * What a log line may carry, applied to every call of the logger (pino's
  * `hooks.logMethod`, inherited by every child), before pino merges or
@@ -12,8 +14,10 @@
  *   carries the query's `params` as a field AND inside its message and stack
  *   (`Failed query: …\nparams: …`), and a pg error's `detail` echoes row
  *   values (`Key (email)=(…) already exists`); none of them is logged.
- * - **A string is scrubbed of a `params:` section**, wherever it appears: a
- *   message copied out of a failed query carries it too.
+ * - **A string loses a `params:` section and all after it**: a message
+ *   copied out of a failed query carries one too.
+ * - **Every argument, and every binding** (`child()`, nestjs-pino's
+ *   `assign()`), goes through the same rules.
  *
  * `req` and `res` at the top of a line are pino-http's, left to its
  * serializers, which keep only id, method, path and status.
@@ -27,6 +31,7 @@ export const REDACTED_KEYS = [
   'accessToken',
   'refreshToken',
   'apiKey',
+  'xApiKey',
   'authorization',
   'cookie',
   'set-cookie',
@@ -36,12 +41,20 @@ export const REDACTED_KEYS = [
 
 export const CENSOR = '[REDACTED]';
 
-const REDACTED = new Set(REDACTED_KEYS.map((key) => key.toLowerCase()));
+/** `DATABASE_URL`, `database-url` and `databaseUrl` are one key. */
+const normalized = (key: string): string =>
+  key.toLowerCase().replace(/[-_.\s]/g, '');
+const REDACTED = new Set(REDACTED_KEYS.map(normalized));
+const isRedacted = (key: string): boolean => REDACTED.has(normalized(key));
 const MAX_DEPTH = 8;
 const LEFT_TO_SERIALIZERS = new Set(['req', 'res']);
 
-/** `params: <values>` up to the stack's first frame, or the end. */
-const PARAMS_SECTION = /\nparams: [\s\S]*?(?=\n\s+at |$)/g;
+/**
+ * A string carrying a `params:` section loses everything from it to the end:
+ * the values are the caller's, so no text after them can be trusted to mark
+ * where they stop.
+ */
+const PARAMS_SECTION = /\nparams: [\s\S]*$/;
 
 export const scrubText = (text: string): string =>
   text.replace(PARAMS_SECTION, `\nparams: ${CENSOR}`);
@@ -59,13 +72,37 @@ const safeError = (error: Error, depth: number, seen: Seen): Error => {
   const code = (error as { code?: unknown }).code;
   const cause = (error as { cause?: unknown }).cause;
   const safe = Object.create(Object.getPrototypeOf(error) as object) as Error;
+  const { message, stack } = safeText(error);
   Object.assign(safe, {
-    message: scrubText(error.message),
-    ...(error.stack === undefined ? {} : { stack: scrubText(error.stack) }),
+    message,
+    ...(stack === undefined ? {} : { stack }),
     ...(typeof code === 'string' ? { code } : {}),
     ...(cause === undefined ? {} : { cause: sanitize(cause, depth + 1, seen) }),
   });
   return safe;
+};
+
+/**
+ * A failed query's message is REBUILT from its SQL (`query`, placeholders
+ * only), and its stack keeps the frames after the original message — never
+ * cut by searching the values for a delimiter. Any other error's text is
+ * scrubbed.
+ */
+const safeText = (error: Error): { message: string; stack?: string } => {
+  const { query, params } = error as { query?: unknown; params?: unknown };
+  if (typeof query !== 'string' || params === undefined) {
+    return {
+      message: scrubText(error.message),
+      ...(error.stack === undefined ? {} : { stack: scrubText(error.stack) }),
+    };
+  }
+  const message = `Failed query: ${query}\nparams: ${CENSOR}`;
+  const at = error.stack?.indexOf(error.message) ?? -1;
+  const frames =
+    error.stack !== undefined && at >= 0
+      ? error.stack.slice(at + error.message.length)
+      : '';
+  return { message, stack: `${error.name}: ${message}${frames}` };
 };
 
 const sanitize = (value: unknown, depth: number, seen: Seen): unknown => {
@@ -82,9 +119,7 @@ const sanitize = (value: unknown, depth: number, seen: Seen): unknown => {
     }
     const copy: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      copy[key] = REDACTED.has(key.toLowerCase())
-        ? CENSOR
-        : sanitize(item, depth + 1, seen);
+      copy[key] = isRedacted(key) ? CENSOR : sanitize(item, depth + 1, seen);
     }
     return copy;
   } finally {
@@ -102,11 +137,30 @@ export const sanitizeMergingObject = (
   for (const [key, item] of Object.entries(value)) {
     copy[key] = LEFT_TO_SERIALIZERS.has(key)
       ? item
-      : REDACTED.has(key.toLowerCase())
+      : isRedacted(key)
         ? CENSOR
         : sanitize(item, 1, seen);
   }
   return copy;
+};
+
+/**
+ * pino's `onChild`: what `child()` binds — pino-http's per-request child and
+ * nestjs-pino's `assign()` included — which no log call carries, so the hook
+ * never sees it, and which pino's `formatters.bindings` does not reach (a
+ * child resets it). pino keeps a child's bindings, its parent's with them,
+ * as serialized JSON; they are read back, sanitized and written again.
+ * Inherited by every descendant, so a grandchild is covered too.
+ */
+export const sanitizeChildBindings = (child: Logger): void => {
+  const chindings = (child as unknown as Record<symbol, string>)[
+    symbols.chindingsSym
+  ];
+  if (!chindings) return;
+  const bindings = JSON.parse(`{${chindings.slice(1)}}`) as object;
+  const sanitized = JSON.stringify(sanitizeMergingObject(bindings));
+  (child as unknown as Record<symbol, string>)[symbols.chindingsSym] =
+    sanitized === '{}' ? '' : `,${sanitized.slice(1, -1)}`;
 };
 
 /** pino's `hooks.logMethod`: every argument of every log call, sanitized. */
@@ -118,9 +172,11 @@ export function sanitizeLogCall(
   const sanitized = args.map((arg, index) =>
     typeof arg === 'string'
       ? scrubText(arg)
-      : index === 0 && arg !== null && typeof arg === 'object'
-        ? sanitizeMergingObject(arg)
-        : arg,
+      : arg === null || typeof arg !== 'object'
+        ? arg
+        : index === 0
+          ? sanitizeMergingObject(arg)
+          : sanitize(arg, 0, new WeakSet()),
   );
   method.apply(this, sanitized);
 }
