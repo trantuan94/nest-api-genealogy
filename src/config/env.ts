@@ -32,6 +32,35 @@ const trustProxy = z
           : value,
   );
 
+/**
+ * A comma-separated list of origins, each exactly `scheme://host[:port]`:
+ * no path, no trailing slash, as a browser sends `Origin`. An entry in any
+ * other form would match nothing, so it is refused rather than ignored.
+ */
+const origins = z
+  .string()
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== ''),
+  )
+  .pipe(
+    z.array(
+      z.string().refine(
+        (entry) => {
+          if (!URL.canParse(entry)) return false;
+          const url = new URL(entry);
+          return (
+            (url.protocol === 'https:' || url.protocol === 'http:') &&
+            url.origin === entry
+          );
+        },
+        { message: 'an origin such as https://app.example.com' },
+      ),
+    ),
+  );
+
 export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -49,6 +78,14 @@ export const envSchema = z.object({
    * set too wide, a client picks its own address and escapes every limit.
    */
   TRUST_PROXY: trustProxy.optional(),
+  /**
+   * The browser origins of the frontends that call this API from another
+   * origin. Each is allowed by CORS (it may read the responses) AND trusted
+   * by the CSRF check (it may send a POST/PATCH/DELETE): a cross-origin
+   * frontend needs both. Unset: no CORS headers at all (never `*`), and only
+   * same-origin and non-browser callers may write.
+   */
+  CORS_ORIGINS: origins.optional(),
 
   /**
    * pino's level: the least severe written. Unset: `info` in production,

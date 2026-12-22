@@ -5,6 +5,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import type { Env } from './config/env.js';
 import { setupOpenApi } from './openapi/openapi.js';
+import { setupSecurity } from './security/security.js';
 
 async function bootstrap() {
   // Lines written before pino is installed are held, then written through
@@ -18,6 +19,10 @@ async function bootstrap() {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const trustProxy = config.get('TRUST_PROXY', { infer: true });
   if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
+  setupSecurity(app, {
+    NODE_ENV: config.get('NODE_ENV', { infer: true }),
+    CORS_ORIGINS: config.get('CORS_ORIGINS', { infer: true }),
+  });
   setupOpenApi(app, {
     NODE_ENV: config.get('NODE_ENV', { infer: true }),
     OPENAPI_ENABLED: config.get('OPENAPI_ENABLED', { infer: true }),

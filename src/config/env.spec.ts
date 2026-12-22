@@ -165,4 +165,26 @@ describe('envSchema', () => {
       false,
     );
   });
+
+  it('reads CORS_ORIGINS as a list of origins, spaces and empty entries dropped', () => {
+    expect(
+      envSchema.parse({
+        ...required,
+        CORS_ORIGINS: 'https://app.example.com, http://localhost:5173,',
+      }).CORS_ORIGINS,
+    ).toEqual(['https://app.example.com', 'http://localhost:5173']);
+  });
+
+  it.each([
+    'https://app.example.com/',
+    'https://app.example.com/path',
+    'app.example.com',
+    'ftp://app.example.com',
+    '*',
+    'https://APP.example.com',
+  ])('refuses the CORS origin %s, which no browser would send', (origin) => {
+    expect(
+      envSchema.safeParse({ ...required, CORS_ORIGINS: origin }).success,
+    ).toBe(false);
+  });
 });
