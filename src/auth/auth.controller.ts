@@ -59,9 +59,9 @@ export class AuthController {
   @Post('sign-in')
   @HttpCode(200)
   async signIn(@Body({ schema: signInSchema }) body: SignIn) {
-    const user = await this.credentials.verify(body.email, body.password);
-    if (!user) throw new UnauthorizedException(INVALID_CREDENTIALS);
-    return this.tokens.issue(user.id, { method: 'password' });
+    const tokens = await this.credentials.signIn(body.email, body.password);
+    if (!tokens) throw new UnauthorizedException(INVALID_CREDENTIALS);
+    return tokens;
   }
 
   /**
@@ -103,7 +103,8 @@ export class AuthController {
    * Change your password
    *
    * @remarks Ends every refresh token of the account: other devices sign in
-   * again. 401 when the current password is wrong.
+   * again. 401 when the current password is wrong, 409 when another change
+   * replaced it since.
    */
   @ApiBearerAuth()
   @Can.Anyone()
@@ -113,10 +114,13 @@ export class AuthController {
     @CurrentUser() user: User,
     @Body({ schema: changePasswordSchema }) body: ChangePassword,
   ) {
-    if (!(await this.credentials.matches(user.id, body.currentPassword))) {
+    const changed = await this.credentials.changePassword(
+      user.id,
+      body.currentPassword,
+      body.newPassword,
+    );
+    if (!changed) {
       throw new UnauthorizedException('The current password is wrong');
     }
-    await this.credentials.replacePassword(user.id, body.newPassword);
-    await this.tokens.revokeAll(user.id);
   }
 }

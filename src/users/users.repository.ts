@@ -48,16 +48,21 @@ export class UsersRepository extends BasePgRepository<
     return { user, passwordHash };
   }
 
-  async findPasswordHash(id: string): Promise<string | undefined> {
-    const [row] = await this.db
-      .select({ passwordHash: users.passwordHash })
+  /** The same, by id, optionally inside a transaction. */
+  async findCredentialsById(
+    id: string,
+    tx?: DrizzleTx,
+  ): Promise<{ user: User; passwordHash: string } | undefined> {
+    const [row] = await this.executor(tx)
+      .select({ ...USER_COLUMNS, passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.id, id))
       .limit(1);
-    return row?.passwordHash;
+    if (!row) return undefined;
+    const { passwordHash, ...user } = row;
+    return { user, passwordHash };
   }
 
-  /** Active admins other than `exceptId`. */
   async countOtherActiveAdmins(
     exceptId: string,
     tx: DrizzleTx,

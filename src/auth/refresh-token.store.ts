@@ -7,6 +7,7 @@ import {
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, isNull, lt } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
+import { advisoryXactLock } from '../database/pg-locks.js';
 import { refreshTokens } from './refresh-tokens.table.js';
 
 /**
@@ -14,6 +15,12 @@ import { refreshTokens } from './refresh-tokens.table.js';
  * so they survive a restart, are shared by every instance, and can be
  * revoked. Held to the package's own contract suite in
  * `refresh-token.store.integration.spec.ts`.
+ *
+ * A revocation is an UPDATE of the rows that exist when it runs, so a token
+ * inserted by a save still in flight would escape it. A save therefore takes
+ * the user's and the family's lock and checks for a revocation under them,
+ * and each revocation takes the lock of what it revokes: whichever commits
+ * second sees the other.
  */
 @Injectable()
 export class DrizzleRefreshTokenStore implements RefreshTokenStore {
@@ -50,6 +57,9 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
    */
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
     await this.db.transaction(async (tx) => {
+      // Always user, then family: the only order anything takes both in.
+      await advisoryXactLock(tx, userLockKey(record.userId));
+      await advisoryXactLock(tx, familyLockKey(record.familyId));
       const [revoked] = await tx
         .select({ id: refreshTokens.id })
         .from(refreshTokens)
@@ -92,10 +102,13 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeRefreshTokenFamily(familyId: string): Promise<void> {
-    await this.db
-      .update(refreshTokens)
-      .set({ revoked: true })
-      .where(eq(refreshTokens.familyId, familyId));
+    await this.db.transaction(async (tx) => {
+      await advisoryXactLock(tx, familyLockKey(familyId));
+      await tx
+        .update(refreshTokens)
+        .set({ revoked: true })
+        .where(eq(refreshTokens.familyId, familyId));
+    });
   }
 
   async isRefreshTokenFamilyRevoked(familyId: string): Promise<boolean> {
@@ -113,9 +126,18 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
-    await this.db
-      .update(refreshTokens)
-      .set({ revoked: true })
-      .where(eq(refreshTokens.userId, userId));
+    await this.db.transaction(async (tx) => {
+      await advisoryXactLock(tx, userLockKey(userId));
+      await tx
+        .update(refreshTokens)
+        .set({ revoked: true })
+        .where(eq(refreshTokens.userId, userId));
+    });
   }
 }
+
+// Not `sessionLockKey`: a password change holds that one on another
+// connection while it calls `revokeUserRefreshTokens`, which would then wait
+// for itself.
+const userLockKey = (userId: string) => `refresh-tokens:user:${userId}`;
+const familyLockKey = (familyId: string) => `refresh-tokens:family:${familyId}`;
