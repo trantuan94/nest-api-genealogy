@@ -8,6 +8,7 @@ import { pinoHttp } from 'pino-http';
 import request from 'supertest';
 import {
   type LoggingEnv,
+  pinoHttpFor,
   pinoHttpOptionsFor,
   REQUEST_ID_HEADER,
 } from './pino-options.js';
@@ -29,7 +30,7 @@ const serverWith = (
       done();
     },
   });
-  const middleware = pinoHttp(pinoHttpOptionsFor(env), stream);
+  const middleware = pinoHttp(pinoHttpFor(env, stream));
   const server = createServer((req, res) => {
     middleware(req, res);
     handle(req as never, res);

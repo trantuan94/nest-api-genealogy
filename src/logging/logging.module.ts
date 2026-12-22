@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import type { Env } from '../config/env.js';
-import { pinoHttpOptionsFor } from './pino-options.js';
+import { pinoHttpFor } from './pino-options.js';
 
 /**
  * pino, through `nestjs-pino`: the application's logger (`main.ts` installs
@@ -15,7 +15,7 @@ import { pinoHttpOptionsFor } from './pino-options.js';
     LoggerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
-        pinoHttp: pinoHttpOptionsFor({
+        pinoHttp: pinoHttpFor({
           NODE_ENV: config.get('NODE_ENV', { infer: true }),
           LOG_LEVEL: config.get('LOG_LEVEL', { infer: true }),
           LOG_FORMAT: config.get('LOG_FORMAT', { infer: true }),
