@@ -3,7 +3,8 @@ import { envSchema } from './env.js';
 describe('envSchema', () => {
   const DATABASE_URL = 'postgres://user:secret@localhost:5432/genealogy_db';
   const REDIS_URL = 'redis://localhost:6379';
-  const required = { DATABASE_URL, REDIS_URL };
+  const JWT_SECRET = 'a'.repeat(32);
+  const required = { DATABASE_URL, REDIS_URL, JWT_SECRET };
 
   it('applies the defaults and coerces numbers from strings', () => {
     expect(
@@ -18,15 +19,20 @@ describe('envSchema', () => {
       CACHE_NAMESPACE: 'genealogy',
       CACHE_TTL_MS: 60_000,
       CACHE_OPERATION_TIMEOUT_MS: 250,
+      JWT_SECRET,
+      JWT_ACCESS_TTL: '15m',
+      JWT_REFRESH_TTL: '30d',
+      JWT_REFRESH_ABSOLUTE_TTL: '90d',
     });
   });
 
-  it('requires DATABASE_URL and REDIS_URL', () => {
+  it('requires DATABASE_URL, REDIS_URL and JWT_SECRET', () => {
     const result = envSchema.safeParse({});
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([
       ['DATABASE_URL'],
       ['REDIS_URL'],
+      ['JWT_SECRET'],
     ]);
   });
 
@@ -34,7 +40,7 @@ describe('envSchema', () => {
     'accepts %s',
     (url) => {
       expect(
-        envSchema.safeParse({ REDIS_URL, DATABASE_URL: url }).success,
+        envSchema.safeParse({ ...required, DATABASE_URL: url }).success,
       ).toBe(true);
     },
   );
@@ -43,7 +49,7 @@ describe('envSchema', () => {
     'refuses %s',
     (url) => {
       expect(
-        envSchema.safeParse({ REDIS_URL, DATABASE_URL: url }).success,
+        envSchema.safeParse({ ...required, DATABASE_URL: url }).success,
       ).toBe(false);
     },
   );
@@ -61,18 +67,18 @@ describe('envSchema', () => {
   it.each(['redis://localhost:6379/2', 'rediss://:secret@cache.internal:6380'])(
     'accepts the Redis URL %s',
     (url) => {
-      expect(
-        envSchema.safeParse({ DATABASE_URL, REDIS_URL: url }).success,
-      ).toBe(true);
+      expect(envSchema.safeParse({ ...required, REDIS_URL: url }).success).toBe(
+        true,
+      );
     },
   );
 
   it.each(['http://localhost:6379', 'localhost:6379'])(
     'refuses the Redis URL %s',
     (url) => {
-      expect(
-        envSchema.safeParse({ DATABASE_URL, REDIS_URL: url }).success,
-      ).toBe(false);
+      expect(envSchema.safeParse({ ...required, REDIS_URL: url }).success).toBe(
+        false,
+      );
     },
   );
 
@@ -114,5 +120,30 @@ describe('envSchema', () => {
     expect(
       envSchema.safeParse({ ...required, LOG_FORMAT: 'xml' }).success,
     ).toBe(false);
+  });
+
+  it('refuses a JWT_SECRET under 32 bytes, counted in bytes not characters', () => {
+    expect(
+      envSchema.safeParse({ ...required, JWT_SECRET: 'a'.repeat(31) }).success,
+    ).toBe(false);
+    // 11 three-byte characters: 33 bytes.
+    expect(
+      envSchema.safeParse({ ...required, JWT_SECRET: 'ệ'.repeat(11) }).success,
+    ).toBe(true);
+  });
+
+  it('accepts token lifetimes as durations, and refuses a bare number', () => {
+    expect(
+      envSchema.parse({
+        ...required,
+        JWT_ACCESS_TTL: '5m',
+        JWT_REFRESH_TTL: '7d',
+      }),
+    ).toMatchObject({ JWT_ACCESS_TTL: '5m', JWT_REFRESH_TTL: '7d' });
+    for (const ttl of ['900', '15 m', '15min', '']) {
+      expect(
+        envSchema.safeParse({ ...required, JWT_ACCESS_TTL: ttl }).success,
+      ).toBe(false);
+    }
   });
 });

@@ -1,0 +1,63 @@
+import { PasswordHasher } from '@nestjs/authentication';
+import type { User } from '../users/user.js';
+import type { UsersRepository } from '../users/users.repository.js';
+import { CredentialsService } from './credentials.service.js';
+
+const hasher = new PasswordHasher({ logN: 10 });
+const user = (status: User['status'] = 'active') =>
+  ({ id: 'u-1', email: 'an@example.com', status }) as User;
+
+const repositoryWith = (
+  found: { user: User; passwordHash: string } | undefined,
+) => {
+  const findCredentials = vi.fn().mockResolvedValue(found);
+  const updateById = vi.fn();
+  return {
+    repository: { findCredentials, updateById } as unknown as UsersRepository,
+    findCredentials,
+  };
+};
+
+describe('CredentialsService.verify', () => {
+  it('answers the account for the right password, looked up by the normalized email', async () => {
+    const { repository, findCredentials } = repositoryWith({
+      user: user(),
+      passwordHash: await hasher.hash('correct horse'),
+    });
+    const service = new CredentialsService(repository, hasher);
+
+    await expect(
+      service.verify('  An@Example.COM ', 'correct horse'),
+    ).resolves.toMatchObject({ id: 'u-1' });
+    expect(findCredentials).toHaveBeenCalledWith('an@example.com');
+  });
+
+  it('answers null for a wrong password and for a disabled account', async () => {
+    const passwordHash = await hasher.hash('correct horse');
+    const active = new CredentialsService(
+      repositoryWith({ user: user(), passwordHash }).repository,
+      hasher,
+    );
+    const disabled = new CredentialsService(
+      repositoryWith({ user: user('disabled'), passwordHash }).repository,
+      hasher,
+    );
+
+    await expect(active.verify('an@example.com', 'wrong')).resolves.toBeNull();
+    await expect(
+      disabled.verify('an@example.com', 'correct horse'),
+    ).resolves.toBeNull();
+  });
+
+  it('still checks a password for an unknown email, so it takes as long', async () => {
+    const verify = vi.spyOn(hasher, 'verify');
+    const service = new CredentialsService(
+      repositoryWith(undefined).repository,
+      hasher,
+    );
+
+    await expect(service.verify('nobody@example.com', 'x')).resolves.toBeNull();
+    expect(verify).toHaveBeenCalledWith('x', undefined);
+    verify.mockRestore();
+  });
+});

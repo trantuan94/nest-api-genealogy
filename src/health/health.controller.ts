@@ -1,8 +1,11 @@
+import { Public } from '@nestjs/authentication';
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 import { DatabaseHealthIndicator } from './database.health.js';
 
+// Probes carry no credentials: every route here is open.
+@Public()
 @ApiTags('health')
 @Controller('health')
 export class HealthController {

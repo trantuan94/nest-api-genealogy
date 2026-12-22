@@ -20,7 +20,12 @@ export default defineConfig({
     root: './',
     include: ['src/**/*.integration.spec.ts', 'test/**/*.integration.spec.ts'],
     // The environment wins over the file, as everywhere else.
-    env: { ...fileEnv, ...definedOnly(process.env) },
+    env: {
+      // A signing key for the specs alone, unless one is given.
+      JWT_SECRET: 'integration-only-secret-of-at-least-32-bytes',
+      ...fileEnv,
+      ...definedOnly(process.env),
+    },
     fileParallelism: false,
   },
 });

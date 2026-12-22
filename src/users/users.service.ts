@@ -1,0 +1,161 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import type {
+  PaginatedResult,
+  Pagination,
+  SortOrder,
+} from '../database/base-pg.repository.js';
+import type { DrizzleTx } from '../database/database.js';
+import { isUniqueViolation } from '../database/pg-errors.js';
+import type { Role } from './roles.js';
+import { normalizeEmail, type User } from './user.js';
+import { UsersRepository } from './users.repository.js';
+import { users, type UserStatus } from './users.table.js';
+
+export interface Registration {
+  email: string;
+  password: string;
+  displayName: string;
+}
+
+export interface UserListQuery extends Pagination {
+  searchKey?: string;
+  role?: Role;
+  status?: UserStatus;
+  sortBy?: string;
+  order?: SortOrder;
+}
+
+/**
+ * Taken, in the transaction, by every write that decides who is an admin:
+ * a registration (is it the first account?) and a change of role or status
+ * (is it the last active admin?). They read a count and write on it, so
+ * without one lock two of them could each see the other's state as it was.
+ */
+const ADMINS_LOCK = sql`select pg_advisory_xact_lock(hashtext('users:admins'))`;
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly users: UsersRepository,
+    private readonly passwordHasher: PasswordHasher,
+    private readonly tokens: TokenService,
+  ) {}
+
+  /**
+   * A new account: `member`, or `admin` when it is the first one there is.
+   * A taken email is a 409.
+   */
+  async register({
+    email,
+    password,
+    displayName,
+  }: Registration): Promise<User> {
+    // Hashed before the transaction: ~0.3 s, which the lock must not span.
+    const passwordHash = await this.passwordHasher.hash(password);
+    try {
+      return await this.users.transaction(async (tx) => {
+        await tx.execute(ADMINS_LOCK);
+        const isFirst = (await this.users.count(undefined, tx)) === 0;
+        return this.users.insert(
+          {
+            email: normalizeEmail(email),
+            passwordHash,
+            displayName: displayName.trim(),
+            role: isFirst ? 'admin' : 'member',
+          },
+          tx,
+        );
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('This email is already registered');
+      }
+      throw error;
+    }
+  }
+
+  async findById(id: string): Promise<User | undefined> {
+    return this.users.findById(id);
+  }
+
+  async get(id: string): Promise<User> {
+    const user = await this.users.findById(id);
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  list(query: UserListQuery): Promise<PaginatedResult<User>> {
+    const filters: SQL[] = [];
+    if (query.role) filters.push(eq(users.role, query.role));
+    if (query.status) filters.push(eq(users.status, query.status));
+    return this.users.findPage(
+      {
+        where: filters.length ? and(...filters) : undefined,
+        search: {
+          term: query.searchKey,
+          columns: [users.email, users.displayName],
+        },
+        sort: {
+          default: { column: users.createdAt, direction: 'desc' },
+          by: query.sortBy,
+          order: query.order,
+          allowed: {
+            createdAt: users.createdAt,
+            email: users.email,
+            displayName: users.displayName,
+          },
+        },
+      },
+      query,
+    );
+  }
+
+  /** 409 when it would leave no active admin. */
+  async changeRole(id: string, role: Role): Promise<User> {
+    return this.users.transaction(async (tx) => {
+      await tx.execute(ADMINS_LOCK);
+      const user = await this.lockedTarget(id, tx);
+      if (role !== 'admin') await this.assertNotLastAdmin(user, tx);
+      return (await this.users.updateById(id, { role }, tx))!;
+    });
+  }
+
+  /**
+   * 409 when it would leave no active admin. Disabling also ends every
+   * refresh token of the account; its access tokens are refused at once,
+   * since every request loads the account (`JwtAuth`).
+   */
+  async setStatus(id: string, status: UserStatus): Promise<User> {
+    const updated = await this.users.transaction(async (tx) => {
+      await tx.execute(ADMINS_LOCK);
+      const user = await this.lockedTarget(id, tx);
+      if (status !== 'active') await this.assertNotLastAdmin(user, tx);
+      return (await this.users.updateById(id, { status }, tx))!;
+    });
+    // After the commit, and awaited: a failure fails the request, and a
+    // retry repeats both halves.
+    if (status !== 'active') await this.tokens.revokeAll(id);
+    return updated;
+  }
+
+  private async lockedTarget(id: string, tx: DrizzleTx): Promise<User> {
+    const user = await this.users.findById(id, tx);
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  private async assertNotLastAdmin(user: User, tx: DrizzleTx): Promise<void> {
+    if (user.role !== 'admin' || user.status !== 'active') return;
+    if ((await this.users.countOtherActiveAdmins(user.id, tx)) === 0) {
+      throw new ConflictException(
+        'This is the last active admin: promote another account first',
+      );
+    }
+  }
+}
