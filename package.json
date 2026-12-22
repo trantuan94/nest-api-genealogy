@@ -30,6 +30,8 @@
   },
   "dependencies": {
     "@keyv/redis": "^6.2.0",
+    "@nestjs/authentication": "^1.0.0",
+    "@nestjs/authorization": "^1.0.0",
     "@nestjs/cache-manager": "^12.0.5",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",

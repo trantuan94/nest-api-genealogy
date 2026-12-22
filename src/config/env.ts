@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+/** A lifetime as `@nestjs/authentication` reads it: `500ms`, `30s`, `15m`, `12h`, `30d`, `2w`. */
+const duration = z
+  .string()
+  .regex(/^\d+(ms|s|m|h|d|w)$/, 'a duration such as 15m, 12h or 30d')
+  .transform(
+    (value) => value as `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w'}`,
+  );
+
 /**
  * Every environment variable the service reads, validated once at boot by
  * `ConfigModule` (`validationSchema`): a missing or malformed value stops the
@@ -58,6 +66,26 @@ export const envSchema = z.object({
   CACHE_TTL_MS: z.coerce.number().int().min(1).default(60_000),
   /** A Redis command not answered by then is a miss (a read) or skipped (a write). */
   CACHE_OPERATION_TIMEOUT_MS: z.coerce.number().int().min(1).default(250),
+
+  /**
+   * The HS256 key access tokens are signed and verified with: at least 32
+   * bytes (`openssl rand -base64 32`). Never derive it from a shorter secret:
+   * tokens would then be signed with a key nobody configured.
+   */
+  JWT_SECRET: z
+    .string()
+    .refine((secret) => Buffer.byteLength(secret, 'utf8') >= 32, {
+      message: 'JWT_SECRET must be at least 32 bytes',
+    }),
+  /** An access token's lifetime: `15m`, `1h`. Short: it outlives a sign-out. */
+  JWT_ACCESS_TTL: duration.default('15m'),
+  /** One refresh token's lifetime; each refresh replaces it. */
+  JWT_REFRESH_TTL: duration.default('30d'),
+  /** How long a sign-in can be kept alive by refreshing, however often. */
+  JWT_REFRESH_ABSOLUTE_TTL: duration.default('90d'),
+  /** Checked on every token when set (`iss`, `aud`). */
+  JWT_ISSUER: z.string().min(1).optional(),
+  JWT_AUDIENCE: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,0 +1,324 @@
+import type { INestApplication } from '@nestjs/common';
+import { PasswordHasher } from '@nestjs/authentication';
+import { getDrizzleToken } from '@nestjs/drizzle';
+import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client } from 'pg';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { AppModule } from '../src/app.module.js';
+import type { Database } from '../src/database/database.js';
+import { UsersService } from '../src/users/users.service.js';
+
+/**
+ * Sign-up, sign-in, refresh and the role checks, through the real routes,
+ * guards and policies, on a real PostgreSQL (`vitest.config.integration.ts`).
+ */
+describe('Authentication and roles (integration)', () => {
+  let app: INestApplication<App>;
+  let db: Database;
+  const PASSWORD = 'correct horse battery';
+
+  beforeAll(async () => {
+    const migrator = drizzle({ connection: process.env.DATABASE_URL! });
+    try {
+      await migrate(migrator, { migrationsFolder: './drizzle' });
+    } finally {
+      await migrator.$client.end();
+    }
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      // The default cost is ~0.3 s a hash.
+      .overrideProvider(PasswordHasher)
+      .useValue(new PasswordHasher({ logN: 10 }))
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    db = app.get<Database>(getDrizzleToken());
+  });
+
+  beforeEach(async () => {
+    await db.execute(sql`truncate app.users, app.refresh_tokens`);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  const signUp = (email: string) =>
+    http()
+      .post('/auth/sign-up')
+      .send({ email, password: PASSWORD, displayName: email.split('@')[0] });
+
+  const signIn = async (email: string, password = PASSWORD) => {
+    const response = await http()
+      .post('/auth/sign-in')
+      .send({ email, password })
+      .expect(200);
+    return response.body as { accessToken: string; refreshToken: string };
+  };
+
+  /** Signed up and in: the first one is the admin. */
+  const account = async (email: string) => {
+    const { body } = await signUp(email).expect(201);
+    return { id: body.id as string, ...(await signIn(email)) };
+  };
+
+  const waitUntil = async (done: () => Promise<boolean>) => {
+    for (const deadline = Date.now() + 5_000; Date.now() < deadline;) {
+      if (await done()) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('timed out waiting for the sign-ups to block');
+  };
+
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  const setRole = (admin: string, id: string, role: string) =>
+    http().patch(`/users/${id}/role`).set(bearer(admin)).send({ role });
+
+  it('makes the first account an admin and every later one a member', async () => {
+    const first = await account('first@example.com');
+    const second = await account('second@example.com');
+
+    await http()
+      .get('/auth/me')
+      .set(bearer(first.accessToken))
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          email: 'first@example.com',
+          role: 'admin',
+        }),
+      );
+    await http()
+      .get('/auth/me')
+      .set(bearer(second.accessToken))
+      .expect(200)
+      .expect(({ body }) => expect(body.role).toBe('member'));
+  });
+
+  it('makes exactly one admin of first sign-ups that all count before any inserts', async () => {
+    // EXCLUSIVE blocks INSERT but not SELECT: every sign-up counts zero users,
+    // then waits to insert. Only the advisory lock makes them count in turn.
+    const gate = new Client({ connectionString: process.env.DATABASE_URL });
+    await gate.connect();
+    try {
+      await gate.query('begin');
+      await gate.query('lock table app.users in exclusive mode');
+      const racers = Array.from({ length: 4 }, (_, i) =>
+        signUp(`racer${i}@example.com`).then((r) => r.status),
+      );
+      // Asked outside the gate's transaction, which would see one snapshot.
+      await waitUntil(async () => {
+        const { rows } = await db.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity
+               where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        return rows[0]!.waiting >= racers.length;
+      });
+      await gate.query('commit');
+      expect(await Promise.all(racers)).toEqual([201, 201, 201, 201]);
+    } finally {
+      await gate.end();
+    }
+
+    const { rows } = await db.execute<{ admins: number }>(
+      sql`select count(*)::int as admins from app.users where role = 'admin'`,
+    );
+    expect(rows[0]?.admins).toBe(1);
+  });
+
+  it('refuses a taken email whatever its case, and a role chosen at sign-up', async () => {
+    await signUp('an@example.com').expect(201);
+    await signUp('  AN@Example.com ').expect(409);
+    await http()
+      .post('/auth/sign-up')
+      .send({
+        email: 'b@example.com',
+        password: PASSWORD,
+        displayName: 'B',
+        role: 'admin',
+      })
+      .expect(400);
+  });
+
+  it('answers a wrong password and an unknown email alike', async () => {
+    await signUp('an@example.com').expect(201);
+
+    const wrong = await http()
+      .post('/auth/sign-in')
+      .send({ email: 'an@example.com', password: 'not it' })
+      .expect(401);
+    const unknown = await http()
+      .post('/auth/sign-in')
+      .send({ email: 'nobody@example.com', password: 'not it' })
+      .expect(401);
+
+    expect(unknown.body).toEqual(wrong.body);
+  });
+
+  it('never answers a password hash', async () => {
+    const admin = await account('admin@example.com');
+    const responses = await Promise.all([
+      http().get('/auth/me').set(bearer(admin.accessToken)),
+      http().get('/users').set(bearer(admin.accessToken)),
+      http().get(`/users/${admin.id}`).set(bearer(admin.accessToken)),
+    ]);
+    for (const response of responses) {
+      expect(JSON.stringify(response.body)).not.toMatch(/password|scrypt/i);
+    }
+  });
+
+  it('rotates refresh tokens, and ends the sign-in when a spent one comes back', async () => {
+    const { refreshToken } = await account('an@example.com');
+
+    const rotated = await http()
+      .post('/auth/refresh')
+      .send({ refreshToken })
+      .expect(200);
+    const successor = rotated.body.refreshToken as string;
+    expect(successor).not.toBe(refreshToken);
+
+    await http().post('/auth/refresh').send({ refreshToken }).expect(401);
+    // Two parties held it: the successor is revoked too.
+    await http()
+      .post('/auth/refresh')
+      .send({ refreshToken: successor })
+      .expect(401);
+  });
+
+  it('signs out by revoking the refresh token, answering an unknown one alike', async () => {
+    const { refreshToken } = await account('an@example.com');
+
+    await http().post('/auth/sign-out').send({ refreshToken }).expect(204);
+    await http().post('/auth/refresh').send({ refreshToken }).expect(401);
+    await http()
+      .post('/auth/sign-out')
+      .send({ refreshToken: 'unknown' })
+      .expect(204);
+  });
+
+  it('lets only an admin administer accounts', async () => {
+    const admin = await account('admin@example.com');
+    const editor = await account('editor@example.com');
+    const member = await account('member@example.com');
+    await setRole(admin.accessToken, editor.id, 'editor').expect(200);
+
+    await http().get('/users').expect(401);
+    await http().get('/users').set(bearer(member.accessToken)).expect(403);
+    await http().get('/users').set(bearer(editor.accessToken)).expect(403);
+    await setRole(editor.accessToken, member.id, 'admin').expect(403);
+    await http()
+      .get('/users?role=editor')
+      .set(bearer(admin.accessToken))
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ total: 1, page: 1 });
+        expect(body.data[0].email).toBe('editor@example.com');
+      });
+  });
+
+  it('applies a role change to tokens already issued', async () => {
+    const admin = await account('admin@example.com');
+    const other = await account('other@example.com');
+    await http().get('/users').set(bearer(other.accessToken)).expect(403);
+
+    await setRole(admin.accessToken, other.id, 'admin').expect(200);
+
+    await http().get('/users').set(bearer(other.accessToken)).expect(200);
+  });
+
+  it('shuts a disabled account out at once: its tokens and its password', async () => {
+    const admin = await account('admin@example.com');
+    const other = await account('other@example.com');
+
+    await http()
+      .patch(`/users/${other.id}/status`)
+      .set(bearer(admin.accessToken))
+      .send({ status: 'disabled' })
+      .expect(200);
+
+    await http().get('/auth/me').set(bearer(other.accessToken)).expect(401);
+    await http()
+      .post('/auth/refresh')
+      .send({ refreshToken: other.refreshToken })
+      .expect(401);
+    await http()
+      .post('/auth/sign-in')
+      .send({ email: 'other@example.com', password: PASSWORD })
+      .expect(401);
+  });
+
+  it('never leaves the system without an active admin', async () => {
+    const admin = await account('admin@example.com');
+
+    await setRole(admin.accessToken, admin.id, 'editor').expect(409);
+    await http()
+      .patch(`/users/${admin.id}/status`)
+      .set(bearer(admin.accessToken))
+      .send({ status: 'disabled' })
+      .expect(409);
+  });
+
+  it('keeps an admin when two admins demote each other at once', async () => {
+    const a = await account('a@example.com');
+    const b = await account('b@example.com');
+    await setRole(a.accessToken, b.id, 'admin').expect(200);
+
+    const users = app.get(UsersService);
+    const results = await Promise.allSettled([
+      users.changeRole(a.id, 'member'),
+      users.changeRole(b.id, 'member'),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const { rows } = await db.execute<{ admins: number }>(
+      sql`select count(*)::int as admins from app.users where role = 'admin' and status = 'active'`,
+    );
+    expect(rows[0]?.admins).toBe(1);
+  });
+
+  it('changes a password only against the current one, ending other sign-ins', async () => {
+    const me = await account('an@example.com');
+    const change = (currentPassword: string) =>
+      http()
+        .patch('/auth/me/password')
+        .set(bearer(me.accessToken))
+        .send({ currentPassword, newPassword: 'a brand new secret' });
+
+    await change('not it').expect(401);
+    await change(PASSWORD).expect(204);
+
+    await http()
+      .post('/auth/refresh')
+      .send({ refreshToken: me.refreshToken })
+      .expect(401);
+    await http()
+      .post('/auth/sign-in')
+      .send({ email: 'an@example.com', password: PASSWORD })
+      .expect(401);
+    await signIn('an@example.com', 'a brand new secret');
+  });
+
+  it('keeps the probes and the root open', async () => {
+    await http().get('/health/liveness').expect(200);
+    await http().get('/health/readiness').expect(200);
+    await http().get('/').expect(200);
+  });
+
+  it('refuses a malformed account id with 400, an unknown one with 404', async () => {
+    const admin = await account('admin@example.com');
+    await http()
+      .get('/users/not-a-uuid')
+      .set(bearer(admin.accessToken))
+      .expect(400);
+    await http()
+      .get('/users/0193f2a0-0000-7000-8000-000000000000')
+      .set(bearer(admin.accessToken))
+      .expect(404);
+  });
+});

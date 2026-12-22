@@ -18,6 +18,7 @@ export const openApiConfig = (): Omit<OpenAPIObject, 'paths'> =>
     .setTitle('Genealogy API')
     .setDescription('Family trees: people, their relationships and events.')
     .setVersion('0.0.1')
+    .addBearerAuth()
     .build();
 
 /**

@@ -1,13 +1,19 @@
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
 import { CacheModule } from '@nestjs/cache-manager';
-import { Module } from '@nestjs/common';
+import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { authenticationOptionsFor } from './auth/authentication-options.js';
+import { AuthModule } from './auth/auth.module.js';
 import { cacheOptionsFor } from './cache/cache-options.js';
 import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
@@ -30,8 +36,34 @@ import { LoggingModule } from './logging/logging.module.js';
     }),
     HealthModule,
     LoggingModule,
+    // Every route needs a signed-in user unless it is `@Public()`
+    // (`src/auth/`). BEFORE AuthorizationModule: its guard sets the user that
+    // authorization reads, and the app refuses to start the other way round.
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        authenticationOptionsFor({
+          JWT_SECRET: config.get('JWT_SECRET', { infer: true }),
+          JWT_ACCESS_TTL: config.get('JWT_ACCESS_TTL', { infer: true }),
+          JWT_REFRESH_TTL: config.get('JWT_REFRESH_TTL', { infer: true }),
+          JWT_REFRESH_ABSOLUTE_TTL: config.get('JWT_REFRESH_ABSOLUTE_TTL', {
+            infer: true,
+          }),
+          JWT_ISSUER: config.get('JWT_ISSUER', { infer: true }),
+          JWT_AUDIENCE: config.get('JWT_AUDIENCE', { infer: true }),
+        }),
+    }),
+    // Denies every handler that declares no `@Can()`, `@Can.Anyone()` or
+    // `@Public()`.
+    AuthorizationModule.forRoot(),
+    AuthModule,
+    UsersModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Validates every parameter that declares a `schema` (zod).
+    { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
+  ],
 })
 export class AppModule {}

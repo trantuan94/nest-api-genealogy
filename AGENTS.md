@@ -55,6 +55,18 @@ PostgreSQL 18, through `@nestjs/drizzle` with `drizzle-orm` 1.0 (still the `rc` 
 
 Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:integration` runs one file at a time against a real PostgreSQL and Redis: `DATABASE_URL`, `REDIS_URL` and `CACHE_NAMESPACE` from the environment or `.env.test.local` (gitignored), a database of its own, since the specs create and drop schemas. `npm run test:e2e` needs neither: its config supplies placeholder `DATABASE_URL` and `REDIS_URL`, which the lazy pool and cache store never dial.
 
+## Authentication and roles
+
+`@nestjs/authentication` + `@nestjs/authorization` (`src/auth/`, `src/users/`): HS256 access tokens signed with `JWT_SECRET` (≥ 32 bytes, no JWKS), `JWT_ACCESS_TTL` (15m), and rotating refresh tokens stored in `app.refresh_tokens` by `DrizzleRefreshTokenStore`. `AuthenticationModule` is imported before `AuthorizationModule` in `AppModule` (the app refuses to start otherwise).
+
+- **Every route is closed by default.** No token is a 401; a signed-in user on a route that declares no check is a 403. Open a route with `@Public()` (sign-up, sign-in, refresh, sign-out, `/`, `/health/*`); a route any signed-in user may call takes `@Can.Anyone()`; everything else takes `@Can(Policy, 'ability')`.
+- **Roles**: one per user, ranked `member` < `editor` < `admin` (`src/users/roles.ts`). A policy compares with `hasAtLeast(user, role)`, never `user.role === …`. The convention for the genealogy modules: reading is `member`, writing is `editor`, user administration (`UserPolicy.manage`, `/users`) is `admin`.
+- **The user, its role and its status are loaded from the database on every request** (`JwtAuth.validate`), never read from claims: a role change applies to tokens already issued, and a disabled account is shut out at once. Refresh tokens are revoked on disable and on a password change; an access token lives until it expires.
+- **The first account to sign up becomes the admin**; every later one is a `member`. On a fresh deployment, sign up before exposing `/auth/sign-up`. `register` counts users under `pg_advisory_xact_lock(hashtext('users:admins'))`, which `changeRole` and `setStatus` take too: **the system never has zero active admins** (409).
+- **`password_hash` leaves the database only through `UsersRepository.findCredentials` / `findPasswordHash`**: every other method projects `USER_COLUMNS`, and responses are built by `toUserResponse`. `CredentialsService.verify` checks a hash even for an unknown email, so an unknown email and a wrong password take as long and answer the same 401.
+- Validation: `StandardSchemaValidationPipe` is an `APP_PIPE`, so `@Body({ schema })`, `@Query({ schema })` and `@Param('id', { schema })` validate with Zod.
+- Tests: override `PasswordHasher` with `new PasswordHasher({ logN: 10 })` (the default costs ~0.3 s a hash); get tokens by signing in, or with `TokenService.issue(userId, { method: 'password' })`. `test/auth.integration.spec.ts` holds the races (the first admin, the last admin) on real PostgreSQL; the store runs the package's contract suite.
+
 ## Logs
 
 pino, through `nestjs-pino` (`src/logging/`): `LoggingModule` builds the logger and mounts pino-http on every route; `main.ts` installs it with `app.useLogger(app.get(Logger))`, and `bufferLogs` holds the boot's earlier lines until then. JSON per line at `info` in production, `pino-pretty` at `debug` in development, `silent` under test; `LOG_LEVEL` and `LOG_FORMAT` override (`pretty` needs the devDependency, so never in a production image). A config error at boot is still printed by Nest's default logger: there is no valid config to build pino from.
