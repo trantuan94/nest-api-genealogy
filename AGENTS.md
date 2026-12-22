@@ -88,6 +88,15 @@ Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:i
 - **`TRUST_PROXY`**: behind a proxy, set it (a hop count, or the proxy's addresses) or every client has the proxy's IP and shares its limit. Never wider than the proxies you run: a client could then pick its own `X-Forwarded-For` and escape every limit.
 - Tests: the counts outlive a test; `test/auth.integration.spec.ts` deletes the `throttle` keys in `beforeEach`.
 
+## Security headers, CSRF and CORS
+
+Nest 12's built-ins, no helmet or cors package: `setupSecurity` (`src/security/security.ts`, called from `main.ts` right after the config is read, before Swagger and `listen`) calls `useSecurityHeaders`, `enableCsrfProtection` and `enableCors`. They share one request hook, so 404s, errors and a CSRF 403 get the headers too. `useSecurityHeaders` throws once the app has started or when called twice: an e2e spec calls `setupSecurity` before `app.init()`, once.
+
+- **Headers**: helmet 8's defaults (CSP, HSTS, nosniff, `X-Frame-Options`, COOP/CORP, no `X-Powered-By`). Outside production the CSP drops `upgrade-insecure-requests`, which breaks Swagger UI over plain http. A route needing another header sets it with `@Header()`; never turn a header off globally for one route.
+- **CSRF** (Fetch Metadata, not tokens): a POST/PUT/PATCH/DELETE a browser marks cross-site — `Sec-Fetch-Site` other than `same-origin`/`none`, else an `Origin` whose host is not `Host` — is a 403, before body parsing and guards. GET/HEAD/OPTIONS always pass, so **a GET must never change state**. A caller sending neither header (curl, a service) passes: the API authenticates by bearer token, which a browser never attaches on its own. Behind a proxy that rewrites `Host`, an older browser without `Sec-Fetch-Site` gets a 403: keep the proxy passing the original `Host`.
+- **`CORS_ORIGINS`** (env, `scheme://host[:port]`, comma-separated, validated): each origin is allowed by CORS AND put in the CSRF `trustedOrigins` — Nest does not trust CORS origins on its own, and a cross-origin frontend needs both. Unset: no `enableCors` at all (its default would be `*`). No `credentials`: there is no cookie to send. `Retry-After` is exposed so a frontend can read a 429's.
+- Tests: `test/security.e2e-spec.ts`. A CSRF case POSTs to a route that does not exist: refused is 403, let through is the 404.
+
 ## Logs
 
 pino, through `nestjs-pino` (`src/logging/`): `LoggingModule` builds the logger and mounts pino-http on every route; `main.ts` installs it with `app.useLogger(app.get(Logger))`, and `bufferLogs` holds the boot's earlier lines until then. JSON per line at `info` in production, `pino-pretty` at `debug` in development, `silent` under test; `LOG_LEVEL` and `LOG_FORMAT` override (`pretty` needs the devDependency, so never in a production image). A config error at boot is still printed by Nest's default logger: there is no valid config to build pino from.
