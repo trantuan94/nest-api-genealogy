@@ -105,8 +105,14 @@ describe('log sanitizing', () => {
       {
         Password: 'p1',
         user: { profile: { accessToken: 't1', name: 'An' } },
-        config: { DATABASE_URL: 'kept', databaseUrl: 'postgres://u:pw@h/db' },
-        headers: [{ Authorization: 'Bearer x', 'Set-Cookie': 's=1' }],
+        config: {
+          DATABASE_URL: 'postgres://u:pw@h/db',
+          redis_url: 'redis://:pw@h',
+          databaseUrl: 'postgres://u:pw@h/db',
+        },
+        headers: [
+          { Authorization: 'Bearer x', 'Set-Cookie': 's=1', 'x-api-key': 'k' },
+        ],
       },
       'signing in',
       'Auth',
@@ -116,8 +122,57 @@ describe('log sanitizing', () => {
       msg: 'signing in',
       Password: CENSOR,
       user: { profile: { accessToken: CENSOR, name: 'An' } },
-      config: { databaseUrl: CENSOR },
-      headers: [{ Authorization: CENSOR, 'Set-Cookie': CENSOR }],
+      config: {
+        DATABASE_URL: CENSOR,
+        redis_url: CENSOR,
+        databaseUrl: CENSOR,
+      },
+      headers: [
+        { Authorization: CENSOR, 'Set-Cookie': CENSOR, 'x-api-key': CENSOR },
+      ],
+    });
+  });
+
+  it("does not let a value end the params section: a failed query's message is rebuilt", () => {
+    const error = new DrizzleQueryError(
+      'select * from "people" where "name" = $1',
+      ['x\n    at fake (frame.js:1:1)\nan@example.com'],
+    );
+
+    logger.error(error, 'ExceptionsHandler');
+
+    expect(lastLine()).not.toContain('an@example.com');
+    expect(lastLine()).not.toContain('frame.js');
+    expect(lines[0]!.err.message).toBe(
+      `Failed query: select * from "people" where "name" = $1\nparams: ${CENSOR}`,
+    );
+    expect(lines[0]!.err.stack).toMatch(
+      /^DrizzleQueryError: Failed query: [^\n]*\nparams: \[REDACTED\]\n\s+at /,
+    );
+  });
+
+  it('sanitizes objects passed for the format string, %o and %j', () => {
+    logger.log(
+      'shown: %o %j',
+      { token: 't1', name: 'An' },
+      { nested: { password: 'p1' } },
+      'Test',
+    );
+
+    expect(lastLine()).not.toContain('t1');
+    expect(lastLine()).not.toContain('p1');
+    expect(lines[0]!.msg).toContain('An');
+  });
+
+  it('sanitizes what child() binds, which no log call carries', () => {
+    PinoLogger.root
+      .child({ apiKey: 'k1', session: { refreshToken: 'r1' }, tenant: 't-1' })
+      .info('bound');
+
+    expect(lines[0]).toMatchObject({
+      apiKey: CENSOR,
+      session: { refreshToken: CENSOR },
+      tenant: 't-1',
     });
   });
 
@@ -138,12 +193,12 @@ describe('log sanitizing', () => {
 });
 
 describe('scrubText', () => {
-  it('cuts a params section up to the first stack frame, multi-line values included', () => {
+  it('cuts a params section and everything after it', () => {
     const stack =
-      'Error: Failed query: select $1\nparams: line one\nline two\n    at run (db.js:1:1)';
+      'Error: Failed query: select $1\nparams: one\n    at fake (x.js:1:1)\nsecret';
 
     expect(scrubText(stack)).toBe(
-      `Error: Failed query: select $1\nparams: ${CENSOR}\n    at run (db.js:1:1)`,
+      `Error: Failed query: select $1\nparams: ${CENSOR}`,
     );
   });
 

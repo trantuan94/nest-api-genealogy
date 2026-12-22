@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Options } from 'pino-http';
 import type { Env } from '../config/env.js';
-import { sanitizeLogCall } from './log-sanitizer.js';
+import { sanitizeChildBindings, sanitizeLogCall } from './log-sanitizer.js';
 
 export type LoggingEnv = Pick<Env, 'NODE_ENV' | 'LOG_LEVEL' | 'LOG_FORMAT'>;
 
@@ -45,6 +45,7 @@ export const pinoHttpOptionsFor = (
   return {
     level,
     hooks: { logMethod: sanitizeLogCall },
+    onChild: sanitizeChildBindings,
     genReqId: (_req, res) => {
       const id = randomUUID();
       res.setHeader(REQUEST_ID_HEADER, id);
