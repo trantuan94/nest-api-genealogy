@@ -31,6 +31,15 @@ In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by de
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `develop`/`main` and every pull request, on the Node in `.nvmrc`:
+
+- `verify`: `npm run lint`, `format:check`, `typecheck`, `npm test`, `test:e2e`, `build` (and a non-blocking `npm audit --omit=dev`). No services.
+- `integration`: PostgreSQL 18 and Redis 8 as services, `npm run db:migrate` on a database that has never seen the migrations, then `npm run test:integration`.
+
+Run the same before pushing. Before merging a pull request, both jobs pass (`gh pr checks <number>`): a cancelled or pending check is not a pass.
+
 ## Configuration and the database
 
 Environment variables are validated once, at boot, by the Zod schema in `src/config/env.ts` (`ConfigModule.forRoot({ validationSchema })`), which reads `.env` (never committed; `.env.example` lists the variables) and then the environment. Read them through `ConfigService<Env, true>` with `get(key, { infer: true })`. A new variable is a field of that schema, not a `process.env` read at the call site.
