@@ -1,4 +1,4 @@
-import { type Logger, symbols } from 'pino';
+import type { Bindings, ChildLoggerOptions, Logger } from 'pino';
 
 /**
  * What a log line may carry, applied to every call of the logger (pino's
@@ -17,7 +17,8 @@ import { type Logger, symbols } from 'pino';
  * - **A string loses a `params:` section and all after it**: a message
  *   copied out of a failed query carries one too.
  * - **Every argument, and every binding** (`child()`, nestjs-pino's
- *   `assign()`), goes through the same rules.
+ *   `assign()`, through `withSanitizedChildren`), goes through the same
+ *   rules.
  *
  * `req` and `res` at the top of a line are pino-http's, left to its
  * serializers, which keep only id, method, path and status.
@@ -145,22 +146,37 @@ export const sanitizeMergingObject = (
 };
 
 /**
- * pino's `onChild`: what `child()` binds — pino-http's per-request child and
- * nestjs-pino's `assign()` included — which no log call carries, so the hook
- * never sees it, and which pino's `formatters.bindings` does not reach (a
- * child resets it). pino keeps a child's bindings, its parent's with them,
- * as serialized JSON; they are read back, sanitized and written again.
- * Inherited by every descendant, so a grandchild is covered too.
+ * The root logger, with its `child()` sanitizing what it binds — pino-http's
+ * per-request child and nestjs-pino's `assign()` included — which no log call
+ * carries, so the hook never sees. Sanitized as the live objects, before pino
+ * serializes them; pino's `formatters.bindings` does not reach a child. Every
+ * descendant inherits the method from the root.
  */
-export const sanitizeChildBindings = (child: Logger): void => {
-  const chindings = (child as unknown as Record<symbol, string>)[
-    symbols.chindingsSym
-  ];
-  if (!chindings) return;
-  const bindings = JSON.parse(`{${chindings.slice(1)}}`) as object;
-  const sanitized = JSON.stringify(sanitizeMergingObject(bindings));
-  (child as unknown as Record<symbol, string>)[symbols.chindingsSym] =
-    sanitized === '{}' ? '' : `,${sanitized.slice(1, -1)}`;
+export const withSanitizedChildren = <L extends Logger>(root: L): L => {
+  // Read off the object to be called with `this` below, never bound.
+  const unsanitized = Reflect.get(root, 'child') as unknown as (
+    this: unknown,
+    bindings: Bindings,
+    options?: ChildLoggerOptions,
+  ) => unknown;
+  Object.defineProperty(root, 'child', {
+    configurable: true,
+    writable: true,
+    value: function child(
+      this: L,
+      bindings: Bindings,
+      options?: ChildLoggerOptions,
+    ) {
+      return unsanitized.call(
+        this,
+        bindings !== null && typeof bindings === 'object'
+          ? sanitizeMergingObject(bindings)
+          : bindings,
+        options,
+      );
+    },
+  });
+  return root;
 };
 
 /** pino's `hooks.logMethod`: every argument of every log call, sanitized. */

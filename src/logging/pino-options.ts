@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { type DestinationStream, pino } from 'pino';
 import type { Options } from 'pino-http';
 import type { Env } from '../config/env.js';
-import { sanitizeChildBindings, sanitizeLogCall } from './log-sanitizer.js';
+import { sanitizeLogCall, withSanitizedChildren } from './log-sanitizer.js';
 
 export type LoggingEnv = Pick<Env, 'NODE_ENV' | 'LOG_LEVEL' | 'LOG_FORMAT'>;
 
@@ -45,7 +46,6 @@ export const pinoHttpOptionsFor = (
   return {
     level,
     hooks: { logMethod: sanitizeLogCall },
-    onChild: sanitizeChildBindings,
     genReqId: (_req, res) => {
       const id = randomUUID();
       res.setHeader(REQUEST_ID_HEADER, id);
@@ -76,5 +76,22 @@ export const pinoHttpOptionsFor = (
     ...(format === 'pretty'
       ? { transport: { target: 'pino-pretty', options: { singleLine: true } } }
       : {}),
+  };
+};
+
+/**
+ * What `LoggingModule` hands nestjs-pino: these options, and the root logger
+ * built from them by us rather than by pino-http, so that its `child()`
+ * sanitizes what it binds (`withSanitizedChildren`). `destination` is for
+ * tests; the application writes to stdout.
+ */
+export const pinoHttpFor = (
+  env: LoggingEnv,
+  destination?: DestinationStream,
+): Options<IncomingMessage, ServerResponse> => {
+  const options = pinoHttpOptionsFor(env);
+  return {
+    ...options,
+    logger: withSanitizedChildren(pino(options, destination as never)),
   };
 };

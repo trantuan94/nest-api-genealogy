@@ -2,11 +2,11 @@ import { Writable } from 'node:stream';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Logger, PinoLogger } from 'nestjs-pino';
 import { CENSOR, scrubText } from './log-sanitizer.js';
-import { pinoHttpOptionsFor } from './pino-options.js';
+import { pinoHttpFor } from './pino-options.js';
 
 /**
  * Through the application's own path: nestjs-pino's `Logger` over pino with
- * `pinoHttpOptionsFor`'s options. Every call ends with its context, as
+ * `pinoHttpFor`'s options and root logger. Every call ends with its context, as
  * `new Logger(X.name)` appends it — nestjs-pino reads the LAST param as the
  * context. One logger for the file — nestjs-pino keeps
  * its root logger module-wide.
@@ -20,7 +20,7 @@ const stream = new Writable({
 });
 const logger = new Logger(
   new PinoLogger({
-    pinoHttp: [pinoHttpOptionsFor({ NODE_ENV: 'production' }), stream],
+    pinoHttp: pinoHttpFor({ NODE_ENV: 'production' }, stream),
   }),
   {},
 );
@@ -173,6 +173,21 @@ describe('log sanitizing', () => {
       apiKey: CENSOR,
       session: { refreshToken: CENSOR },
       tenant: 't-1',
+    });
+  });
+
+  it('reduces an error bound by child(), under err or any other key', () => {
+    PinoLogger.root
+      .child({ err: failedQuery(), error: failedQuery() })
+      .child({ nested: { cause: uniqueViolation() } })
+      .info('bound errors');
+
+    expect(lastLine()).not.toContain('an@example.com');
+    expect(lastLine()).not.toContain('Nguyễn Văn An');
+    expect(lastLine()).not.toContain('already exists');
+    expect(lines[0]).toMatchObject({
+      err: { type: 'DrizzleQueryError' },
+      nested: { cause: { code: '23505' } },
     });
   });
 
