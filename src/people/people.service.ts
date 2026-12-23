@@ -12,6 +12,7 @@ import type {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
+import { BranchesRepository } from '../branches/branches.repository.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
 import { TreeGenerations } from '../tree/tree-generations.js';
@@ -35,6 +36,8 @@ export interface PeopleQuery extends Pagination {
   generation?: number;
   lineage?: Lineage;
   presence: Presence;
+  /** Only these people: a branch's. */
+  ids?: string[];
   sortBy?: string;
   order?: SortOrder;
 }
@@ -61,6 +64,7 @@ export class PeopleService {
     private readonly revisions: Revisions,
     private readonly generations: TreeGenerations,
     private readonly events: EventsRepository,
+    private readonly branches: BranchesRepository,
   ) {}
 
   async list(query: PeopleQuery): Promise<PaginatedResult<Person>> {
@@ -69,6 +73,7 @@ export class PeopleService {
       filters.push(eq(people.generation, query.generation));
     }
     if (query.lineage) filters.push(eq(people.lineage, query.lineage));
+    if (query.ids) filters.push(inArray(people.id, query.ids));
     const term = query.searchKey?.trim();
     if (term) filters.push(this.people.nameMatches(term));
     const page = await this.people.findPage(
@@ -161,6 +166,15 @@ export class PeopleService {
         }
         // Under the person's lock, which every event write takes too.
         if (
+          patch.lineage !== undefined &&
+          patch.lineage !== 'member' &&
+          (await this.branches.foundedBy(id, tx))
+        ) {
+          throw new ConflictException(
+            'This person founded a branch: delete it first',
+          );
+        }
+        if (
           patch.isLiving === true &&
           (await this.events.findOfPerson(id, 'death', tx))
         ) {
@@ -201,6 +215,12 @@ export class PeopleService {
   /** Soft: the row stays, out of every read but an admin's. */
   async remove(id: string, context: ChangeContext): Promise<void> {
     await this.change(id, 'live', 'delete', context, async (tx) => {
+      // Under the person's lock, which founding a branch takes too.
+      if (await this.branches.foundedBy(id, tx)) {
+        throw new ConflictException(
+          'This person founded a branch: delete it first',
+        );
+      }
       await this.people.updateById(id, { deletedAt: new Date() }, tx);
     });
   }

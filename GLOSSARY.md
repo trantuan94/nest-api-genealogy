@@ -40,6 +40,10 @@ The one Name a Person is shown by; with the surname, their full name.
 A Person's address and contact details. A living Person's are seen by editors only.
 _Avoid_: private data, PII
 
+**Branch** (_chi_):
+The part of the Clan descended from one founder: the founder, the lineage members of their line and those members' spouses. A Branch inside another's line is a sub-branch of it; a Person belongs to the innermost Branch holding them.
+_Avoid_: family, house
+
 **Event**:
 Something that happened to a Person (birth, death, burial) or to a Union (marriage, divorce), with the date it happened and where. A Person has at most one birth and one death; a Union one marriage and one divorce.
 
@@ -54,7 +58,7 @@ The day a Person's death is remembered each year: the lunar day they died, in th
 A Person taken out of the tree but kept, with their history, until an admin restores them.
 
 **Revision**:
-One recorded change to a Person, a Union or an Event: who made it, when, and the thing as it stood before and after.
+One recorded change to a Person, a Union, an Event or a Branch: who made it, when, and the thing as it stood before and after.
 _Avoid_: audit entry, log, version
 
 ## Accounts
