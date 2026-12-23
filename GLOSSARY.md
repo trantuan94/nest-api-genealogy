@@ -20,6 +20,16 @@ _Avoid_: bloodline, side
 A Person's place in the Clan's line, counting its founder as the first.
 _Avoid_: level, depth
 
+**Root**:
+A Person with no parent of the Clan's line and no member partner they married into it through; their Generation is the one an editor gives them, or none.
+
+**Union**:
+A couple, or a parent whose partner is not recorded, as the parents of children. A Person with several Unions has them in order: the first wife (vợ cả), then the next (vợ lẽ).
+_Avoid_: marriage, family, couple (as the record)
+
+**Child**:
+A Person's place in a Union as its child: by _birth_ (at most one Union per Person), _adopted_, or _step_ (a partner's child from elsewhere, not of the Union's line).
+
 **Name**:
 One of the names a Person is known by, of a kind: _birth_ (tên khai sinh), _common_ (tên thường gọi), _taboo_ (tên húy), _courtesy_ (tên tự), _pen_ (tên hiệu), _posthumous_ (tên thụy), _religious_ (pháp danh). Recorded without the surname, and with its Hán characters when they are known.
 

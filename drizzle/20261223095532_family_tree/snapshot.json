@@ -1,0 +1,710 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d84f9927-ab9f-4232-b937-11454517e1a2",
+  "prevIds": [
+    "6f970c2b-3be2-4bd7-bb93-f8ecdcad005a"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "app",
+        "child_relation"
+      ],
+      "writes": [
+        "s|enum|app.child_relation",
+        "n|enum|app.child_relation",
+        "e|enum|app.child_relation",
+        "n|type|app.child_relation"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "union_children"
+      ],
+      "writes": [
+        "s|tbl|app.union_children",
+        "n|tbl|app.union_children",
+        "e|tbl|app.union_children",
+        "n|rel|app.union_children",
+        "n|type|app.union_children",
+        "n|rel|app.union_children_pkey"
+      ],
+      "reads": [
+        "n|sch|app",
+        "n|enum|app.child_relation"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "unions"
+      ],
+      "writes": [
+        "s|tbl|app.unions",
+        "n|tbl|app.unions",
+        "e|tbl|app.unions",
+        "n|rel|app.unions",
+        "n|type|app.unions",
+        "n|rel|app.unions_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "union_children",
+        "union_children_child_idx"
+      ],
+      "writes": [
+        "s|idx|app.union_children_child_idx",
+        "n|idx|app.union_children_child_idx",
+        "e|idx|app.union_children_child_idx",
+        "n|rel|app.union_children_child_idx"
+      ],
+      "reads": [
+        "n|tbl|app.union_children",
+        "n|sch|app",
+        "n|col|app.union_children.child_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "union_children",
+        "union_children_one_birth_idx"
+      ],
+      "writes": [
+        "s|idx|app.union_children_one_birth_idx",
+        "n|idx|app.union_children_one_birth_idx",
+        "e|idx|app.union_children_one_birth_idx",
+        "n|rel|app.union_children_one_birth_idx"
+      ],
+      "reads": [
+        "n|tbl|app.union_children",
+        "n|sch|app",
+        "n|col|app.union_children.child_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "unions",
+        "unions_partner_a_idx"
+      ],
+      "writes": [
+        "s|idx|app.unions_partner_a_idx",
+        "n|idx|app.unions_partner_a_idx",
+        "e|idx|app.unions_partner_a_idx",
+        "n|rel|app.unions_partner_a_idx"
+      ],
+      "reads": [
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|col|app.unions.partner_a_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "unions",
+        "unions_partner_b_idx"
+      ],
+      "writes": [
+        "s|idx|app.unions_partner_b_idx",
+        "n|idx|app.unions_partner_b_idx",
+        "e|idx|app.unions_partner_b_idx",
+        "n|rel|app.unions_partner_b_idx"
+      ],
+      "reads": [
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|col|app.unions.partner_b_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "unions",
+        "unions_couple_unique"
+      ],
+      "writes": [
+        "s|idx|app.unions_couple_unique",
+        "n|idx|app.unions_couple_unique",
+        "e|idx|app.unions_couple_unique",
+        "n|rel|app.unions_couple_unique"
+      ],
+      "reads": [
+        "n|tbl|app.unions",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "union_children"
+      ],
+      "writes": [
+        "s|fk|app.union_children.union_children_union_id_unions_id_fkey",
+        "n|fk|app.union_children.union_children_union_id_unions_id_fkey",
+        "e|fk|app.union_children.union_children_union_id_unions_id_fkey",
+        "n|con|app.union_children.union_children_union_id_unions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.union_children",
+        "n|sch|app",
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|col|app.union_children.union_id",
+        "n|col|app.unions.id",
+        "e|uniqueness|app.unions.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "union_children"
+      ],
+      "writes": [
+        "s|fk|app.union_children.union_children_child_id_people_id_fkey",
+        "n|fk|app.union_children.union_children_child_id_people_id_fkey",
+        "e|fk|app.union_children.union_children_child_id_people_id_fkey",
+        "n|con|app.union_children.union_children_child_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.union_children",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.union_children.child_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "unions"
+      ],
+      "writes": [
+        "s|fk|app.unions.unions_partner_a_id_people_id_fkey",
+        "n|fk|app.unions.unions_partner_a_id_people_id_fkey",
+        "e|fk|app.unions.unions_partner_a_id_people_id_fkey",
+        "n|con|app.unions.unions_partner_a_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.unions.partner_a_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "unions"
+      ],
+      "writes": [
+        "s|fk|app.unions.unions_partner_b_id_people_id_fkey",
+        "n|fk|app.unions.unions_partner_b_id_people_id_fkey",
+        "e|fk|app.unions.unions_partner_b_id_people_id_fkey",
+        "n|con|app.unions.unions_partner_b_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.unions.partner_b_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "union_children",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "unions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "child_relation",
+        "values": [
+          "birth",
+          "adopted",
+          "step"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "child_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "relation",
+        "type": "child_relation",
+        "typeSchema": "app",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'birth'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "birth_order",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "partner_a_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "partner_b_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "order",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_child_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "child_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_one_birth_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "child_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"relation\" = 'birth'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_partner_a_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "partner_a_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_partner_b_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "partner_b_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_couple_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "least(\"partner_a_id\", \"partner_b_id\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "greatest(\"partner_a_id\", \"partner_b_id\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"partner_b_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_union_id_unions_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "union_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "unions",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_child_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "child_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_partner_a_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "partner_a_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_partner_b_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "partner_b_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_pkey",
+        "columns": [
+          "union_id",
+          "child_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "union_children",
+        "name": "union_children_birth_order_range",
+        "value": "\"birth_order\" between 1 and 50",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_distinct_partners",
+        "value": "\"partner_a_id\" <> \"partner_b_id\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "unions",
+        "name": "unions_order_range",
+        "value": "\"order\" between 1 and 20",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
