@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bfc04635-b040-4d14-8581-ddf00e9c5138",
+  "prevIds": [
+    "8ddc83d8-93f6-4899-81f2-69b7c1f6cec4"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "app",
+        "user_status"
+      ],
+      "writes": [
+        "s|enum|app.user_status"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"app\",\"user_status\"]",
+      "set": {
+        "values": [
+          "active",
+          "disabled",
+          "pending"
+        ]
+      }
+    }
+  ]
+}

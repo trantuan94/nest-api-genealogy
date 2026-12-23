@@ -1,3 +1,5 @@
+import type { UserStatus } from './users.table.js';
+
 /**
  * The roles, least to most privileged. Each includes what the ones before it
  * may do:
@@ -15,8 +17,14 @@ export const ROLE_RANK: Readonly<Record<Role, number>> = {
   admin: 2,
 };
 
-/** Whether `user` holds `role` or one above it. A guest holds none. */
+/**
+ * Whether `user` holds `role` or one above it. A guest holds none, and
+ * neither does an account that is not `active`: a `pending` one is turned
+ * away before any policy runs (`PendingAccountGuard`), and this is the
+ * second line, for a check made outside a route.
+ */
 export const hasAtLeast = (
-  user: { role: Role } | null | undefined,
+  user: { role: Role; status: UserStatus } | null | undefined,
   role: Role,
-): boolean => !!user && ROLE_RANK[user.role] >= ROLE_RANK[role];
+): boolean =>
+  !!user && user.status === 'active' && ROLE_RANK[user.role] >= ROLE_RANK[role];

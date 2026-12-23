@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ROLES } from './roles.js';
-import { USER_STATUSES } from './users.table.js';
+import { SETTABLE_STATUSES, USER_STATUSES } from './users.table.js';
 
 export const userIdSchema = z.uuid();
 
@@ -19,6 +19,19 @@ export const changeRoleSchema = z.strictObject({ role: z.enum(ROLES) });
 export type ChangeRole = z.infer<typeof changeRoleSchema>;
 
 export const changeStatusSchema = z.strictObject({
-  status: z.enum(USER_STATUSES),
+  status: z.enum(SETTABLE_STATUSES),
 });
 export type ChangeStatus = z.infer<typeof changeStatusSchema>;
+
+export const listPendingSchema = listUsersSchema.pick({
+  page: true,
+  limit: true,
+  searchKey: true,
+});
+export type ListPending = z.infer<typeof listPendingSchema>;
+
+/** The role an approved account starts with; `member` unless said otherwise. */
+export const approveSchema = z.strictObject({
+  role: z.enum(ROLES).default('member'),
+});
+export type Approve = z.infer<typeof approveSchema>;

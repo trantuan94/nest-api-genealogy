@@ -5,8 +5,23 @@ import { ROLES } from './roles.js';
 
 export const userRole = appSchema.enum('user_role', ROLES);
 
-export const USER_STATUSES = ['active', 'disabled'] as const;
+/**
+ * - `pending`: registered, not yet approved. Signs in, reads its own account
+ *   and changes its password; every other route answers 403 `ACCOUNT_PENDING`.
+ * - `active`: approved.
+ * - `disabled`: signs in no more (a rejected registration ends here too).
+ *
+ * `pending` is last because Postgres appends a new enum value.
+ */
+export const USER_STATUSES = ['active', 'disabled', 'pending'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
+
+/** What an administrator may set by hand: an account never goes BACK to `pending`. */
+export const SETTABLE_STATUSES = ['active', 'disabled'] as const;
+
+/** The statuses that may sign in and hold tokens. */
+export const mayHoldSession = (status: UserStatus): boolean =>
+  status !== 'disabled';
 export const userStatus = appSchema.enum('user_status', USER_STATUSES);
 
 /**
