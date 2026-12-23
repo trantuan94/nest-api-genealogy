@@ -1,3 +1,4 @@
+import { BranchesService } from '../branches/branches.service.js';
 import {
   Body,
   Controller,
@@ -59,6 +60,7 @@ export class PeopleController {
   constructor(
     private readonly people: PeopleService,
     private readonly policy: PersonPolicy,
+    private readonly branches: BranchesService,
   ) {}
 
   /**
@@ -66,7 +68,8 @@ export class PeopleController {
    *
    * @remarks Searches every name, with or without the surname, and Hán
    * characters. `deleted=true` lists the deleted instead: admins only.
-   * Ordered by generation unless `sortBy` says otherwise.
+   * Ordered by generation unless `sortBy` says otherwise. `branch` keeps
+   * the people of that branch, its sub-branches' included (404 for none).
    */
   @Can(PersonPolicy, 'read')
   @Get()
@@ -77,9 +80,11 @@ export class PeopleController {
     if (query.deleted && !this.policy.remove(user)) {
       throw new ForbiddenException('Only an admin lists deleted people');
     }
+    const { branch, ...filters } = query;
     const page = await this.people.list({
-      ...query,
+      ...filters,
       presence: query.deleted ? 'deleted' : 'live',
+      ...(branch ? { ids: await this.branches.membersOf(branch) } : {}),
     });
     return toPersonPage(page, (person) => this.mayReadSensitive(user, person));
   }
@@ -92,7 +97,10 @@ export class PeopleController {
     @Param('id', { schema: personIdSchema }) id: string,
   ) {
     const person = await this.people.get(id);
-    return toPersonResponse(person, this.mayReadSensitive(user, person));
+    return {
+      ...toPersonResponse(person, this.mayReadSensitive(user, person)),
+      branchId: await this.branches.branchOf(id),
+    };
   }
 
   /**

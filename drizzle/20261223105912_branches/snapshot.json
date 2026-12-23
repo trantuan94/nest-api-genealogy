@@ -1,0 +1,262 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b901b5ad-5eb8-4fc7-99ed-8c345b916998",
+  "prevIds": [
+    "9471f50c-1f90-4cb2-b13c-62a345f7f6e0"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "branches"
+      ],
+      "writes": [
+        "s|tbl|app.branches",
+        "n|tbl|app.branches",
+        "e|tbl|app.branches",
+        "n|rel|app.branches",
+        "n|type|app.branches",
+        "n|rel|app.branches_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "branches",
+        "branches_founder_unique"
+      ],
+      "writes": [
+        "s|idx|app.branches_founder_unique",
+        "n|idx|app.branches_founder_unique",
+        "e|idx|app.branches_founder_unique",
+        "n|rel|app.branches_founder_unique"
+      ],
+      "reads": [
+        "n|tbl|app.branches",
+        "n|sch|app",
+        "n|col|app.branches.founder_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "branches"
+      ],
+      "writes": [
+        "s|fk|app.branches.branches_founder_id_people_id_fkey",
+        "n|fk|app.branches.branches_founder_id_people_id_fkey",
+        "e|fk|app.branches.branches_founder_id_people_id_fkey",
+        "n|con|app.branches.branches_founder_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.branches",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.branches.founder_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "branches",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "founder_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "name",
+        "type": "varchar(100)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "order",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "notes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "branches_founder_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "founder_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "branches_founder_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "founder_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "branches_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "branches",
+        "name": "branches_order_range",
+        "value": "\"order\" between 1 and 50",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

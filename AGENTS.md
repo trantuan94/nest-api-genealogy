@@ -103,6 +103,13 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - **A living person's birth is shown to a member by its year** (`withoutBirthDay`, by `PersonPolicy.readSensitive`), in a list, a read and the event's history alike.
 - Tests: `src/events/event-date.spec.ts`; `test/events.integration.spec.ts` (the races the owner lock settles, the redaction, the giỗ window).
 
+## Branches
+
+- `src/branches/`, in `PeopleModule`: `GET /branches` (a tree: each branch with its founder, `parentId`, `memberCount` and the `branches` nested in it, siblings by `order` then name), `GET /branches/:id`, `POST` / `PATCH` (name, order, notes — the founder is fixed) / `DELETE /branches/:id`, `GET /branches/:id/history` (revisions of entity `branch`). `GET /people?branch=` keeps a branch's people, sub-branches included; `GET /people/:id` carries `branchId`, the innermost branch or null.
+- **Membership is computed, never stored** ([ADR-0005](./docs/adr/0005-branch-membership-is-computed.md)): `computeMembership` (`branch-membership.ts`, pure, its own spec) over the whole loaded tree. A deleted person is walked through, as generations are, but counted and listed nowhere.
+- **A founder is a lineage member in the tree** (400), founds one branch (409, unique index), and while the branch stands cannot be deleted or moved out of the lineage (409, `PeopleService`). Founding takes the founder's row lock, the lock those person writes take, so neither can slip past the other.
+- Tests: `src/branches/branch-membership.spec.ts`; `test/branches.integration.spec.ts` (nesting, the filter and `branchId`, the founder rules, a branch founded as its founder is deleted).
+
 ## Rate limits
 
 `@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.

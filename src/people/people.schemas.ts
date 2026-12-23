@@ -84,6 +84,7 @@ export const listPeopleSchema = z.strictObject({
   searchKey: z.string().trim().max(100).optional(),
   generation: z.coerce.number().pipe(generationSchema).optional(),
   lineage: z.enum(LINEAGES).optional(),
+  branch: z.uuid().optional(),
   /** The deleted instead of the living tree: an admin's. */
   deleted: z.stringbool().default(false),
   sortBy: z.enum(['generation', 'surname', 'createdAt']).optional(),

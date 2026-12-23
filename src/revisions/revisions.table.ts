@@ -15,7 +15,12 @@ export const revisionAction = appSchema.enum(
 );
 
 /** What a revision is about. A union of literals: each is a key for the life of the table. */
-export const REVISION_ENTITIES = ['person', 'union', 'event'] as const;
+export const REVISION_ENTITIES = [
+  'person',
+  'union',
+  'event',
+  'branch',
+] as const;
 export type RevisionEntity = (typeof REVISION_ENTITIES)[number];
 
 /**
