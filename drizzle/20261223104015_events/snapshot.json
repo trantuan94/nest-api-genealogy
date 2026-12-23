@@ -1,0 +1,740 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9471f50c-1f90-4cb2-b13c-62a345f7f6e0",
+  "prevIds": [
+    "d84f9927-ab9f-4232-b937-11454517e1a2"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "app",
+        "event_calendar"
+      ],
+      "writes": [
+        "s|enum|app.event_calendar",
+        "n|enum|app.event_calendar",
+        "e|enum|app.event_calendar",
+        "n|type|app.event_calendar"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "app",
+        "event_kind"
+      ],
+      "writes": [
+        "s|enum|app.event_kind",
+        "n|enum|app.event_kind",
+        "e|enum|app.event_kind",
+        "n|type|app.event_kind"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "app",
+        "event_qualifier"
+      ],
+      "writes": [
+        "s|enum|app.event_qualifier",
+        "n|enum|app.event_qualifier",
+        "e|enum|app.event_qualifier",
+        "n|type|app.event_qualifier"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "events"
+      ],
+      "writes": [
+        "s|tbl|app.events",
+        "n|tbl|app.events",
+        "e|tbl|app.events",
+        "n|rel|app.events",
+        "n|type|app.events",
+        "n|rel|app.events_pkey"
+      ],
+      "reads": [
+        "n|sch|app",
+        "n|enum|app.event_kind",
+        "n|enum|app.event_calendar",
+        "n|enum|app.event_qualifier"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "events",
+        "events_person_id_idx"
+      ],
+      "writes": [
+        "s|idx|app.events_person_id_idx",
+        "n|idx|app.events_person_id_idx",
+        "e|idx|app.events_person_id_idx",
+        "n|rel|app.events_person_id_idx"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|col|app.events.person_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "events",
+        "events_union_id_idx"
+      ],
+      "writes": [
+        "s|idx|app.events_union_id_idx",
+        "n|idx|app.events_union_id_idx",
+        "e|idx|app.events_union_id_idx",
+        "n|rel|app.events_union_id_idx"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|col|app.events.union_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "events",
+        "events_one_birth_death_idx"
+      ],
+      "writes": [
+        "s|idx|app.events_one_birth_death_idx",
+        "n|idx|app.events_one_birth_death_idx",
+        "e|idx|app.events_one_birth_death_idx",
+        "n|rel|app.events_one_birth_death_idx"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|col|app.events.person_id",
+        "n|col|app.events.kind"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "events",
+        "events_one_per_union_idx"
+      ],
+      "writes": [
+        "s|idx|app.events_one_per_union_idx",
+        "n|idx|app.events_one_per_union_idx",
+        "e|idx|app.events_one_per_union_idx",
+        "n|rel|app.events_one_per_union_idx"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|col|app.events.union_id",
+        "n|col|app.events.kind"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "events"
+      ],
+      "writes": [
+        "s|fk|app.events.events_person_id_people_id_fkey",
+        "n|fk|app.events.events_person_id_people_id_fkey",
+        "e|fk|app.events.events_person_id_people_id_fkey",
+        "n|con|app.events.events_person_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.events.person_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "events"
+      ],
+      "writes": [
+        "s|fk|app.events.events_union_id_unions_id_fkey",
+        "n|fk|app.events.events_union_id_unions_id_fkey",
+        "e|fk|app.events.events_union_id_unions_id_fkey",
+        "n|con|app.events.events_union_id_unions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.events",
+        "n|sch|app",
+        "n|tbl|app.unions",
+        "n|sch|app",
+        "n|col|app.events.union_id",
+        "n|col|app.unions.id",
+        "e|uniqueness|app.unions.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "events",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "event_calendar",
+        "values": [
+          "solar",
+          "lunar"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "event_kind",
+        "values": [
+          "birth",
+          "death",
+          "burial",
+          "marriage",
+          "divorce"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "event_qualifier",
+        "values": [
+          "exact",
+          "about",
+          "before",
+          "after",
+          "between"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "person_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "union_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "kind",
+        "type": "event_kind",
+        "typeSchema": "app",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "calendar",
+        "type": "event_calendar",
+        "typeSchema": "app",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "year",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "month",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "day",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "is_leap_month",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "qualifier",
+        "type": "event_qualifier",
+        "typeSchema": "app",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'exact'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "year_to",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "sort_key",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "place",
+        "type": "varchar(200)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "notes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_person_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "person_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_union_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "union_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_one_birth_death_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "person_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"kind\" in ('birth', 'death')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_one_per_union_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "union_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"union_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_person_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "person_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_union_id_unions_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "union_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "unions",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_one_owner",
+        "value": "num_nonnulls(\"person_id\", \"union_id\") = 1",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_kind_fits_owner",
+        "value": "(\"person_id\" is not null) = (\"kind\" in ('birth', 'death', 'burial'))",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_month_range",
+        "value": "\"month\" between 1 and 12",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_day_needs_month",
+        "value": "\"day\" is null or (\"month\" is not null and \"day\" between 1 and 31)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_leap_month_is_lunar",
+        "value": "not \"is_leap_month\" or (\"calendar\" = 'lunar' and \"month\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "events",
+        "name": "events_year_to_iff_between",
+        "value": "(\"year_to\" is not null) = (\"qualifier\" = 'between') and (\"year_to\" is null or \"year_to\" > \"year\")",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

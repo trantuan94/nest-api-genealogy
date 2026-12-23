@@ -16,6 +16,7 @@ import type { Person } from '../people/person.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
 import type { RevisionAction } from '../revisions/revisions.table.js';
 import { suggestChildLineage, suggestPartnerLineage } from './generations.js';
+import { EventsRepository } from '../events/events.repository.js';
 import { TreeGenerations } from './tree-generations.js';
 import { TreeRepository, type Union } from './tree.repository.js';
 import type {
@@ -58,6 +59,7 @@ export class TreeService {
     private readonly people: PeopleService,
     private readonly generations: TreeGenerations,
     private readonly revisions: Revisions,
+    private readonly events: EventsRepository,
   ) {}
 
   async getUnion(id: string): Promise<Union> {
@@ -122,6 +124,10 @@ export class TreeService {
         throw new ConflictException(
           'This union has children: unlink them first',
         );
+      }
+      // Under the union's lock, which every event write on it takes too.
+      if ((await this.events.listOf({ unionId: id }, tx)).length > 0) {
+        throw new ConflictException('This union has events: delete them first');
       }
       await this.tree.deleteUnion(id, tx);
       await this.recordUnion(tx, 'delete', union, null, context);

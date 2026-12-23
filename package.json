@@ -46,6 +46,7 @@
     "cache-manager": "^7.2.12",
     "drizzle-orm": "^1.0.0-rc.6",
     "keyv": "^6.2.0",
+    "lunar-date-ts": "^1.0.2",
     "nestjs-pino": "^5.3.2",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
