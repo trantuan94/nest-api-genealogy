@@ -1,0 +1,23 @@
+import type { people, personNames } from './people.table.js';
+
+export type PersonRow = typeof people.$inferSelect;
+
+/** A name as the API carries it: its row without the keys. */
+export type PersonName = Pick<
+  typeof personNames.$inferSelect,
+  'kind' | 'value' | 'hanValue' | 'isPrimary'
+>;
+
+/** A person with its names, in their recorded order. */
+export interface Person extends PersonRow {
+  names: PersonName[];
+}
+
+/** The fields only an editor reads for a living person (`PersonPolicy`). */
+export const SENSITIVE_FIELDS = ['address', 'contact'] as const;
+
+/** Surname, then the primary name: "Nguyễn" + "Văn An". */
+export const fullNameOf = (person: Pick<Person, 'surname' | 'names'>) => {
+  const primary = person.names.find((name) => name.isPrimary);
+  return primary ? `${person.surname} ${primary.value}` : person.surname;
+};

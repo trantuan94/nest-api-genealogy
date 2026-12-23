@@ -79,6 +79,17 @@ Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:i
 - Validation: `StandardSchemaValidationPipe` is an `APP_PIPE`, so `@Body({ schema })`, `@Query({ schema })` and `@Param('id', { schema })` validate with Zod.
 - Tests: override `PasswordHasher` with `new PasswordHasher({ logN: 10 })` (the default costs ~0.3 s a hash); get tokens by signing in, or with `TokenService.issue(userId, { method: 'password' })`. `test/auth.integration.spec.ts` holds the races (the first admin, the last admin, two reviewers, a rejection meeting a sign-in) on real PostgreSQL; its `account()` helper approves in SQL, `pending()` does not; the store runs the package's contract suite.
 
+## People and revisions
+
+The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/adr/](./docs/adr/); read both before changing the model. One instance records one clan ([ADR-0001](./docs/adr/0001-one-instance-records-one-clan.md)).
+
+- **`/people`** (`src/people/`, `PersonPolicy`): members read, editors write (`POST`, `PATCH /:id` for the person's own fields, `PUT /:id/names` for the whole set of names), admins delete (soft, `deleted_at`) and restore (`POST /:id/restore`, 409 when not deleted). A deleted person is a 404 to every read and write but an admin's `?deleted=true` listing and its history.
+- **Whereabouts** (`address`, `contact`, `SENSITIVE_FIELDS`): a member never reads them while the person lives (`PersonPolicy.readSensitive`) — in a person, a listing, or a revision's `before`/`after`. They are LEFT OUT, never nulled (`withoutSensitive`): null would say nothing is recorded. A field of the same kind added later goes in `SENSITIVE_FIELDS`.
+- **Names**: `value` is the name without the surname; exactly one `isPrimary` (the schema's refine, and a partial unique index); `fullName` is surname + primary name. Search (`PeopleRepository.nameMatches`) matches any name with or without the surname, and Hán characters; it is not accent-insensitive yet.
+- **Every write leaves a revision in its own transaction** ([ADR-0002](./docs/adr/0002-history-is-one-append-only-revisions-table.md)): `PeopleService.change` locks the row (`SELECT … FOR UPDATE`), reads `before`, writes, reads `after`, and calls `Revisions.record(tx, …)` — which takes the transaction as a required parameter. A write that changes nothing records nothing. The snapshot is `toPersonSnapshot`, the editor's view without timestamps. `app.revisions` is append-only by trigger (UPDATE/DELETE raise; TRUNCATE is allowed for tests). The actor and the request id (`@RequestId()`, pino-http's `X-Request-Id`) come from the controller as a `ChangeContext`.
+- `users.person_id` (`ON DELETE SET NULL`) is reserved: nothing reads or writes it yet.
+- Tests: `test/people.integration.spec.ts`, real PostgreSQL, accounts made in SQL and tokens from `TokenService.issue`. It holds the race that the row lock settles (two changes at once chain their revisions) and that a failed revision rolls its change back.
+
 ## Rate limits
 
 `@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.

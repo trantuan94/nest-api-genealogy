@@ -14,6 +14,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
 import { PendingAccountModule } from './auth/pending-account.guard.js';
+import { PeopleModule } from './people/people.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -64,6 +65,7 @@ import { UsersModule } from './users/users.module.js';
     AuthorizationModule.forRoot(),
     AuthModule,
     UsersModule,
+    PeopleModule,
   ],
   controllers: [AppController],
   providers: [
