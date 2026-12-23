@@ -94,6 +94,15 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - `users.person_id` (`ON DELETE SET NULL`) is reserved: nothing reads or writes it yet.
 - Tests: `test/people.integration.spec.ts` and `test/tree.integration.spec.ts` (the cycle check, the lock under two links that together close a loop, generations moving), real PostgreSQL, accounts made in SQL and tokens from `TokenService.issue`. It holds the race that the row lock settles (two changes at once chain their revisions) and that a failed revision rolls its change back.
 
+## Events and dates
+
+- `src/events/`, in `PeopleModule`: `GET/POST /people/:id/events` (birth, death, burial), `GET/POST /unions/:id/events` (marriage, divorce), `GET/PATCH/DELETE /events/:id`, `GET /events/:id/history` (revisions of entity `event`, kept after a delete), `GET /anniversaries?from&to`.
+- **A date is kept as recorded** ([ADR-0004](./docs/adr/0004-a-date-is-kept-as-recorded.md)): calendar, year, month?, day?, leap month, qualifier, yearTo. Every rule on it is in `event-date.ts`, pure and unit-tested: `dateProblem` (ranges — lunar 1000–2199, solar to next year — a day or leap month that does not exist), `sortKeyOf` (the Julian day of the earliest day meant; ordering only, never in a response), `isExactlyBefore`, `deathLunarDay` and `anniversariesBetween` (the giỗ). Lunar conversions go through `lunar-date-ts` at UTC+7 (`VIETNAM_UTC_OFFSET`), and nowhere else.
+- **An event write locks its owner's row** — the person's (the lock every person write takes) or the union's — then the event, and records its revision on the same transaction; no tree lock, since no generation moves. The lock is what makes the death-before-birth check (400, both dates exact days only) and the one-birth/one-death check hold under concurrent writes; a partial unique index backs the latter.
+- **A death marks the person dead** (`PeopleService.markDeadIn`, a person revision on the same request); deleting the death leaves them dead, and `PATCH /people/:id { isLiving: true }` is a 409 while a death is recorded. A union with events is not deleted (409), as one with children is not.
+- **A living person's birth is shown to a member by its year** (`withoutBirthDay`, by `PersonPolicy.readSensitive`), in a list, a read and the event's history alike.
+- Tests: `src/events/event-date.spec.ts`; `test/events.integration.spec.ts` (the races the owner lock settles, the redaction, the giỗ window).
+
 ## Rate limits
 
 `@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.

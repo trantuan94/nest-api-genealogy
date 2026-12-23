@@ -40,11 +40,21 @@ The one Name a Person is shown by; with the surname, their full name.
 A Person's address and contact details. A living Person's are seen by editors only.
 _Avoid_: private data, PII
 
+**Event**:
+Something that happened to a Person (birth, death, burial) or to a Union (marriage, divorce), with the date it happened and where. A Person has at most one birth and one death; a Union one marriage and one divorce.
+
+**Recorded date**:
+A date as the family wrote it down: solar or lunar (perhaps a leap month), to a year, a month or a day, and how sure — exactly, about, before, after, or between two years.
+_Avoid_: timestamp, converted date
+
+**Giỗ** (_death anniversary_):
+The day a Person's death is remembered each year: the lunar day they died, in the regular month even if they died in a leap one, on the 29th when the month has no 30th. Only a death known to the day has one.
+
 **Deleted person**:
 A Person taken out of the tree but kept, with their history, until an admin restores them.
 
 **Revision**:
-One recorded change to a Person: who made it, when, and the Person as it stood before and after.
+One recorded change to a Person, a Union or an Event: who made it, when, and the thing as it stood before and after.
 _Avoid_: audit entry, log, version
 
 ## Accounts

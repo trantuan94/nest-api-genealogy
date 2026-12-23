@@ -12,6 +12,7 @@ import type {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
+import { EventsRepository } from '../events/events.repository.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
 import { TreeGenerations } from '../tree/tree-generations.js';
 import type { Revision } from '../revisions/revisions.js';
@@ -59,6 +60,7 @@ export class PeopleService {
     private readonly people: PeopleRepository,
     private readonly revisions: Revisions,
     private readonly generations: TreeGenerations,
+    private readonly events: EventsRepository,
   ) {}
 
   async list(query: PeopleQuery): Promise<PaginatedResult<Person>> {
@@ -157,6 +159,15 @@ export class PeopleService {
         if (patch.generation !== undefined) {
           await this.generations.assertRoot(tx, id);
         }
+        // Under the person's lock, which every event write takes too.
+        if (
+          patch.isLiving === true &&
+          (await this.events.findOfPerson(id, 'death', tx))
+        ) {
+          throw new ConflictException(
+            'This person has a death recorded: delete it first',
+          );
+        }
         await this.people.updateById(id, patch, tx);
       },
       { structural },
@@ -170,6 +181,20 @@ export class PeopleService {
   ): Promise<Person> {
     return this.change(id, 'live', 'update', context, async (tx) => {
       await this.people.replaceNames(id, namesFrom(names), tx);
+    });
+  }
+
+  /**
+   * Marks the person dead, with its revision, on the caller's transaction:
+   * recording a death does. Nothing when it already is.
+   */
+  async markDeadIn(
+    tx: DrizzleTx,
+    id: string,
+    context: ChangeContext,
+  ): Promise<void> {
+    await this.changeIn(tx, id, 'live', 'update', context, async () => {
+      await this.people.updateById(id, { isLiving: false }, tx);
     });
   }
 
@@ -228,32 +253,48 @@ export class PeopleService {
     return this.people.transaction(async (tx) => {
       // The tree first, then the row: the order every structural write uses.
       if (structural) await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
-      const locked = await this.people.lock(id, presence, tx);
-      if (!locked) throw new NotFoundException(NOT_FOUND);
-      const before = toPersonSnapshot(await this.read(locked, tx));
-      await write(tx);
-      const current = await this.read(
-        (await this.people.findById(id, tx))!,
+      const current = await this.changeIn(
         tx,
-      );
-      const after = toPersonSnapshot(current);
-      if (action === 'update' && isDeepStrictEqual(before, after))
-        return current;
-      await this.revisions.record(
-        tx,
-        {
-          entity: 'person',
-          entityId: id,
-          action,
-          before,
-          after: action === 'delete' ? null : after,
-        },
+        id,
+        presence,
+        action,
         context,
+        write,
       );
       if (!structural) return current;
       await this.generations.recompute(tx, context);
       return this.read((await this.people.findById(id, tx))!, tx);
     });
+  }
+
+  /** `change`'s lock, write and revision, on the caller's transaction. */
+  private async changeIn(
+    tx: DrizzleTx,
+    id: string,
+    presence: Presence,
+    action: 'update' | 'delete' | 'restore',
+    context: ChangeContext,
+    write: (tx: DrizzleTx) => Promise<void>,
+  ): Promise<Person> {
+    const locked = await this.people.lock(id, presence, tx);
+    if (!locked) throw new NotFoundException(NOT_FOUND);
+    const before = toPersonSnapshot(await this.read(locked, tx));
+    await write(tx);
+    const current = await this.read((await this.people.findById(id, tx))!, tx);
+    const after = toPersonSnapshot(current);
+    if (action === 'update' && isDeepStrictEqual(before, after)) return current;
+    await this.revisions.record(
+      tx,
+      {
+        entity: 'person',
+        entityId: id,
+        action,
+        before,
+        after: action === 'delete' ? null : after,
+      },
+      context,
+    );
+    return current;
   }
 
   private async read(row: PersonRow, tx: DrizzleTx): Promise<Person> {
