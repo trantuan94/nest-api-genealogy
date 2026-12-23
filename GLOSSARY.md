@@ -1,0 +1,53 @@
+# Genealogy
+
+The record of one Vietnamese clan: its people, how they are related, and who may read and change what is recorded.
+
+## The tree
+
+**Clan** (_dòng họ_):
+The one family this service records, traced through its founder's male line.
+_Avoid_: lineage, family, tree (as a synonym)
+
+**Person**:
+Anyone recorded in the Clan's tree, living or dead, of the Clan or married into it.
+_Avoid_: member (that is an account's role), individual, relative
+
+**Lineage**:
+How a Person stands to the Clan: _member_ (of its line), _spouse_ (married into it), or _out_ (descended from it through a daughter, so of another clan's line).
+_Avoid_: bloodline, side
+
+**Generation** (_đời_):
+A Person's place in the Clan's line, counting its founder as the first.
+_Avoid_: level, depth
+
+**Name**:
+One of the names a Person is known by, of a kind: _birth_ (tên khai sinh), _common_ (tên thường gọi), _taboo_ (tên húy), _courtesy_ (tên tự), _pen_ (tên hiệu), _posthumous_ (tên thụy), _religious_ (pháp danh). Recorded without the surname, and with its Hán characters when they are known.
+
+**Primary name**:
+The one Name a Person is shown by; with the surname, their full name.
+
+**Whereabouts**:
+A Person's address and contact details. A living Person's are seen by editors only.
+_Avoid_: private data, PII
+
+**Deleted person**:
+A Person taken out of the tree but kept, with their history, until an admin restores them.
+
+**Revision**:
+One recorded change to a Person: who made it, when, and the Person as it stood before and after.
+_Avoid_: audit entry, log, version
+
+## Accounts
+
+**Account**:
+Someone who signs in. An Account is not a Person, though it may one day be linked to the Person it is.
+_Avoid_: user (in prose), member
+
+**Role**:
+What an Account may do, each including the one before: _member_ reads the tree, _editor_ also changes it and approves registrations, _admin_ also deletes, restores, and administers Accounts.
+
+**Pending account**:
+An Account that has registered and awaits approval; it may sign in but read nothing of the tree.
+
+**Approval**:
+An editor or admin admitting a Pending account, with the Role it starts with. Its opposite is a rejection, which disables the Account.
