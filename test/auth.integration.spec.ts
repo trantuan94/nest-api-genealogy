@@ -76,9 +76,23 @@ describe('Authentication and roles (integration)', () => {
     return response.body as { accessToken: string; refreshToken: string };
   };
 
-  /** Signed up and in: the first one is the admin. */
+  /**
+   * Signed up, approved and signed in: the first one is the admin. Approved
+   * in SQL, so a test of something else needs no reviewer; the approval
+   * routes have tests of their own.
+   */
   const account = async (email: string) => {
     const { body } = await signUp(email).expect(201);
+    await db.execute(
+      sql`update app.users set status = 'active' where id = ${body.id}`,
+    );
+    return { id: body.id as string, ...(await signIn(email)) };
+  };
+
+  /** Signed up and in, awaiting approval. */
+  const pending = async (email: string) => {
+    const { body } = await signUp(email).expect(201);
+    expect(body.status).toBe('pending');
     return { id: body.id as string, ...(await signIn(email)) };
   };
 
@@ -128,9 +142,9 @@ describe('Authentication and roles (integration)', () => {
   const setRole = (admin: string, id: string, role: string) =>
     http().patch(`/users/${id}/role`).set(bearer(admin)).send({ role });
 
-  it('makes the first account an admin and every later one a member', async () => {
+  it('makes the first account an active admin and every later one a pending member', async () => {
     const first = await account('first@example.com');
-    const second = await account('second@example.com');
+    const second = await pending('second@example.com');
 
     await http()
       .get('/auth/me')
@@ -146,7 +160,9 @@ describe('Authentication and roles (integration)', () => {
       .get('/auth/me')
       .set(bearer(second.accessToken))
       .expect(200)
-      .expect(({ body }) => expect(body.role).toBe('member'));
+      .expect(({ body }) =>
+        expect(body).toMatchObject({ role: 'member', status: 'pending' }),
+      );
   });
 
   it('makes exactly one admin of first sign-ups that all count before any inserts', async () => {
@@ -493,6 +509,192 @@ describe('Authentication and roles (integration)', () => {
       await narrow.close();
     }
   }, 30_000);
+
+  describe('pending accounts', () => {
+    const PENDING = { errorCode: 'ACCOUNT_PENDING', statusCode: 403 };
+
+    const approve = (token: string, id: string, body: object = {}) =>
+      http()
+        .post(`/pending-accounts/${id}/approve`)
+        .set(bearer(token))
+        .send(body);
+    const reject = (token: string, id: string) =>
+      http().post(`/pending-accounts/${id}/reject`).set(bearer(token));
+
+    it('lets a pending account read itself, change its password and sign out, and nothing else', async () => {
+      await account('admin@example.com');
+      const waiting = await pending('waiting@example.com');
+
+      await http().get('/auth/me').set(bearer(waiting.accessToken)).expect(200);
+      for (const path of [
+        '/users',
+        '/pending-accounts',
+        `/users/${waiting.id}`,
+      ]) {
+        await http()
+          .get(path)
+          .set(bearer(waiting.accessToken))
+          .expect(403)
+          .expect(({ body }) => expect(body).toMatchObject(PENDING));
+      }
+      const rotated = await http()
+        .post('/auth/refresh')
+        .send({ refreshToken: waiting.refreshToken })
+        .expect(200);
+      await http()
+        .patch('/auth/me/password')
+        .set(bearer(waiting.accessToken))
+        .send({
+          currentPassword: PASSWORD,
+          newPassword: 'another horse battery',
+        })
+        .expect(204);
+      await http()
+        .post('/auth/sign-out')
+        .send({ refreshToken: rotated.body.refreshToken })
+        .expect(204);
+    });
+
+    it('lists the pending accounts, oldest first, to an editor and an admin only', async () => {
+      const admin = await account('admin@example.com');
+      const editor = await account('editor@example.com');
+      const member = await account('member@example.com');
+      await setRole(admin.accessToken, editor.id, 'editor').expect(200);
+      await pending('first@example.com');
+      await pending('second@example.com');
+
+      for (const token of [admin.accessToken, editor.accessToken]) {
+        await http()
+          .get('/pending-accounts')
+          .set(bearer(token))
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body.total).toBe(2);
+            expect(body.data.map((u: { email: string }) => u.email)).toEqual([
+              'first@example.com',
+              'second@example.com',
+            ]);
+          });
+      }
+      await http()
+        .get('/pending-accounts')
+        .set(bearer(member.accessToken))
+        .expect(403)
+        .expect(({ body }) => expect(body.errorCode).toBeUndefined());
+      await http().get('/pending-accounts').expect(401);
+    });
+
+    it('lets an approved account in at once, with the role it was given', async () => {
+      const admin = await account('admin@example.com');
+      const waiting = await pending('waiting@example.com');
+
+      await approve(admin.accessToken, waiting.id, { role: 'editor' })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({ status: 'active', role: 'editor' }),
+        );
+      // The token issued while pending: the account is loaded per request.
+      await http()
+        .get('/pending-accounts')
+        .set(bearer(waiting.accessToken))
+        .expect(200);
+    });
+
+    it('lets an editor approve members only, and an admin grant any role', async () => {
+      const admin = await account('admin@example.com');
+      const editor = await account('editor@example.com');
+      await setRole(admin.accessToken, editor.id, 'editor').expect(200);
+      const a = await pending('a@example.com');
+      const b = await pending('b@example.com');
+
+      for (const role of ['editor', 'admin']) {
+        await approve(editor.accessToken, a.id, { role }).expect(403);
+      }
+      await approve(editor.accessToken, a.id)
+        .expect(200)
+        .expect(({ body }) => expect(body.role).toBe('member'));
+      await approve(admin.accessToken, b.id, { role: 'admin' })
+        .expect(200)
+        .expect(({ body }) => expect(body.role).toBe('admin'));
+    });
+
+    it('shuts a rejected account out: its tokens and its password', async () => {
+      const admin = await account('admin@example.com');
+      const waiting = await pending('waiting@example.com');
+
+      await reject(admin.accessToken, waiting.id)
+        .expect(200)
+        .expect(({ body }) => expect(body.status).toBe('disabled'));
+
+      await http().get('/auth/me').set(bearer(waiting.accessToken)).expect(401);
+      await http()
+        .post('/auth/refresh')
+        .send({ refreshToken: waiting.refreshToken })
+        .expect(401);
+      await http()
+        .post('/auth/sign-in')
+        .send({ email: 'waiting@example.com', password: PASSWORD })
+        .expect(401);
+    });
+
+    it('answers 409 for an account not awaiting approval, 404 for none', async () => {
+      const admin = await account('admin@example.com');
+      const active = await account('active@example.com');
+
+      await approve(admin.accessToken, active.id).expect(409);
+      await reject(admin.accessToken, active.id).expect(409);
+      await approve(admin.accessToken, crypto.randomUUID()).expect(404);
+      await reject(admin.accessToken, crypto.randomUUID()).expect(404);
+      await approve(admin.accessToken, 'not-a-uuid').expect(400);
+    });
+
+    it('lets one of two reviewers deciding at once win, the other hearing 409', async () => {
+      const admin = await account('admin@example.com');
+      const waiting = await pending('waiting@example.com');
+
+      const answers = await Promise.all([
+        approve(admin.accessToken, waiting.id),
+        reject(admin.accessToken, waiting.id),
+      ]);
+
+      expect(answers.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
+    });
+
+    it('leaves no live refresh token when a rejection meets a sign-in', async () => {
+      const admin = await account('admin@example.com');
+      const { body } = await signUp('waiting@example.com').expect(201);
+
+      await withGate(`session:${body.id}`, async (_gate, release) => {
+        const signingIn = http()
+          .post('/auth/sign-in')
+          .send({ email: 'waiting@example.com', password: PASSWORD })
+          .then((r) => r);
+        const rejecting = reject(admin.accessToken, body.id).then((r) => r);
+        await blocked(2);
+        await release();
+        await Promise.all([signingIn, rejecting]);
+      });
+
+      const { rows } = await db.execute<{ live: number }>(
+        sql`select count(*)::int as live from app.refresh_tokens
+             where user_id = ${body.id} and not revoked and used_at is null`,
+      );
+      expect(rows[0]!.live).toBe(0);
+    });
+
+    it('never lets an administrator set an account back to pending', async () => {
+      const admin = await account('admin@example.com');
+      const other = await account('other@example.com');
+
+      await http()
+        .patch(`/users/${other.id}/status`)
+        .set(bearer(admin.accessToken))
+        .send({ status: 'pending' })
+        .expect(400);
+    });
+  });
 
   describe('rate limits', () => {
     const attempt = (email: string, password = 'wrong password') =>

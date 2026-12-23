@@ -50,8 +50,9 @@ export class UsersService {
   ) {}
 
   /**
-   * A new account: `member`, or `admin` when it is the first one there is.
-   * A taken email is a 409.
+   * A new account: a `pending` member awaiting approval, or an `active`
+   * admin when it is the first one there is (nobody could approve it). A
+   * taken email is a 409.
    */
   async register({
     email,
@@ -70,6 +71,7 @@ export class UsersService {
             passwordHash,
             displayName: displayName.trim(),
             role: isFirst ? 'admin' : 'member',
+            status: isFirst ? 'active' : 'pending',
           },
           tx,
         );
@@ -118,6 +120,62 @@ export class UsersService {
     );
   }
 
+  /** The registrations awaiting approval, oldest first. */
+  listPending(query: Pagination & { searchKey?: string }) {
+    return this.users.findPage(
+      {
+        where: eq(users.status, 'pending'),
+        search: {
+          term: query.searchKey,
+          columns: [users.email, users.displayName],
+        },
+        sort: { default: { column: users.createdAt, direction: 'asc' } },
+      },
+      query,
+    );
+  }
+
+  /**
+   * Makes a `pending` account `active` with `role`. Written only while the
+   * account is still pending, so two reviewers deciding at once cannot both
+   * win: the second gets a 409, as does any account not awaiting approval.
+   * Who may grant `role` is the caller's to check (`UserPolicy.grant`).
+   */
+  async approve(id: string, role: Role): Promise<User> {
+    const [approved] = await this.users.update(
+      and(eq(users.id, id), eq(users.status, 'pending'))!,
+      { status: 'active', role },
+    );
+    return approved ?? this.notPending(id);
+  }
+
+  /**
+   * Makes a `pending` account `disabled` and ends its refresh tokens: a
+   * pending account may have signed in. Under the session lock, as
+   * `setStatus`, so a sign-in cannot save a token after the revocation.
+   */
+  async reject(id: string): Promise<User> {
+    return this.users.transaction((tx) =>
+      withAmbientTransaction(tx, async () => {
+        await advisoryXactLock(tx, sessionLockKey(id));
+        const [rejected] = await this.users.update(
+          and(eq(users.id, id), eq(users.status, 'pending'))!,
+          { status: 'disabled' },
+          tx,
+        );
+        if (!rejected) return this.notPending(id, tx);
+        await this.tokens.revokeAll(id);
+        return rejected;
+      }),
+    );
+  }
+
+  /** 404 for no such account, 409 for one that is not pending. */
+  private async notPending(id: string, tx?: DrizzleTx): Promise<never> {
+    await this.lockedTarget(id, tx);
+    throw new ConflictException('This account is not awaiting approval');
+  }
+
   /** 409 when it would leave no active admin. */
   async changeRole(id: string, role: Role): Promise<User> {
     return this.users.transaction(async (tx) => {
@@ -152,7 +210,7 @@ export class UsersService {
     );
   }
 
-  private async lockedTarget(id: string, tx: DrizzleTx): Promise<User> {
+  private async lockedTarget(id: string, tx?: DrizzleTx): Promise<User> {
     const user = await this.users.findById(id, tx);
     if (!user) throw new NotFoundException('User not found');
     return user;

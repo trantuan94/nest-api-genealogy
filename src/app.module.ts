@@ -13,6 +13,7 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { PendingAccountModule } from './auth/pending-account.guard.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -54,10 +55,12 @@ import { UsersModule } from './users/users.module.js';
           JWT_AUDIENCE: config.get('JWT_AUDIENCE', { infer: true }),
         }),
     }),
-    // Denies every handler that declares no `@Can()`, `@Can.Anyone()` or
-    // `@Public()`.
     // Rate limits, between the two: a per-user limit reads the user.
     ThrottlingModule,
+    // A `pending` account: 403 `ACCOUNT_PENDING` unless `@AllowPending()`.
+    PendingAccountModule,
+    // Denies every handler that declares no `@Can()`, `@Can.Anyone()` or
+    // `@Public()`.
     AuthorizationModule.forRoot(),
     AuthModule,
     UsersModule,

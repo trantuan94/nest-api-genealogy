@@ -1,0 +1,81 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import { AuthorizationService, Can } from '@nestjs/authorization';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { toUserPage, toUserResponse } from './user-response.js';
+import { UserPolicy } from './user.policy.js';
+import type { User } from './user.js';
+import {
+  type Approve,
+  approveSchema,
+  type ListPending,
+  listPendingSchema,
+  userIdSchema,
+} from './users.schemas.js';
+import { UsersService } from './users.service.js';
+
+/**
+ * Registrations awaiting approval: editors and admins (`UserPolicy.review`).
+ * Its own resource rather than `/users/…`: an editor reviews registrations
+ * but manages no account, and `/users` is an admin's.
+ */
+@ApiTags('pending-accounts')
+@ApiBearerAuth()
+@Can(UserPolicy, 'review')
+@Controller('pending-accounts')
+export class PendingAccountsController {
+  constructor(
+    private readonly users: UsersService,
+    private readonly authorization: AuthorizationService,
+  ) {}
+
+  /** Registrations awaiting approval, oldest first */
+  @Get()
+  async list(@Query({ schema: listPendingSchema }) query: ListPending) {
+    return toUserPage(await this.users.listPending(query));
+  }
+
+  /**
+   * Approve a registration
+   *
+   * @remarks The account becomes `active` with `role` (`member` by default).
+   * An editor approves members only; an admin grants any role. 409 when the
+   * account is not awaiting approval, which includes one another reviewer
+   * decided first.
+   */
+  @Post(':id/approve')
+  @HttpCode(200)
+  async approve(
+    @CurrentUser() reviewer: User,
+    @Param('id', { schema: userIdSchema }) id: string,
+    @Body({ schema: approveSchema }) body: Approve,
+  ) {
+    await this.authorization.authorize(
+      UserPolicy,
+      'grant',
+      reviewer,
+      body.role,
+    );
+    return toUserResponse(await this.users.approve(id, body.role));
+  }
+
+  /**
+   * Reject a registration
+   *
+   * @remarks The account becomes `disabled` and its sign-ins end. 409 when
+   * it is not awaiting approval.
+   */
+  @Post(':id/reject')
+  @HttpCode(200)
+  async reject(@Param('id', { schema: userIdSchema }) id: string) {
+    return toUserResponse(await this.users.reject(id));
+  }
+}

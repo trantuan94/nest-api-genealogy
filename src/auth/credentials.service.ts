@@ -9,7 +9,7 @@ import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
 import { normalizeEmail, type User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
-import { users } from '../users/users.table.js';
+import { mayHoldSession, users } from '../users/users.table.js';
 
 /** A password checked against `passwordHash`, the hash stored at the time. */
 export interface PasswordProven {
@@ -36,7 +36,8 @@ export class CredentialsService {
    * The account and the hash the password was checked against, or null. The
    * password is checked FIRST, against a dummy hash when there is no account,
    * so an unknown email takes as long as a wrong password; a disabled account
-   * answers the same way.
+   * answers the same way. A `pending` one signs in: it may read its account
+   * and change its password while it waits (`PendingAccountGuard`).
    */
   async verify(
     email: string,
@@ -47,14 +48,14 @@ export class CredentialsService {
       password,
       found?.passwordHash,
     );
-    if (!valid || !found || found.user.status !== 'active') return null;
+    if (!valid || !found || !mayHoldSession(found.user.status)) return null;
     return found;
   }
 
   /**
    * Tokens for the right password, or null. Issued under the session lock,
    * and only while the account still has the hash the password was proven
-   * against and is still active.
+   * against and may still hold a session.
    */
   async signIn(email: string, password: string): Promise<IssuedTokens | null> {
     const proven = await this.verify(email, password);
@@ -74,7 +75,7 @@ export class CredentialsService {
         );
         if (
           current?.passwordHash !== proven.passwordHash ||
-          current.user.status !== 'active'
+          !mayHoldSession(current.user.status)
         ) {
           return null;
         }

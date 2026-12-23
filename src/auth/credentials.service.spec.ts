@@ -52,6 +52,21 @@ describe('CredentialsService.verify', () => {
     ).resolves.toBeNull();
   });
 
+  it('answers the account for a pending one: it signs in while it waits', async () => {
+    const service = new CredentialsService(
+      repositoryWith({
+        user: user('pending'),
+        passwordHash: await hasher.hash('correct horse'),
+      }).repository,
+      hasher,
+      tokens,
+    );
+
+    await expect(
+      service.verify('an@example.com', 'correct horse'),
+    ).resolves.toMatchObject({ user: { status: 'pending' } });
+  });
+
   it('still checks a password for an unknown email, so it takes as long', async () => {
     const verify = vi.spyOn(hasher, 'verify');
     const service = new CredentialsService(

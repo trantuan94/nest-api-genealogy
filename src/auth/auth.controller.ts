@@ -25,6 +25,7 @@ import {
   signUpSchema,
 } from './auth.schemas.js';
 import { CredentialsService } from './credentials.service.js';
+import { AllowPending } from './pending-account.guard.js';
 
 /** One answer for an unknown email, a wrong password and a disabled account. */
 const INVALID_CREDENTIALS = 'Invalid email or password';
@@ -41,8 +42,10 @@ export class AuthController {
   /**
    * Create an account
    *
-   * @remarks The account is a `member`, except the very first one, which is
-   * an `admin`. 409 when the email is taken.
+   * @remarks The account is a `pending` member until an editor or an admin
+   * approves it; it signs in meanwhile, but most routes answer 403
+   * `ACCOUNT_PENDING`. The very first account is an `active` admin. 409 when
+   * the email is taken.
    */
   @Public()
   @AuthThrottle()
@@ -95,9 +98,10 @@ export class AuthController {
     await this.tokens.revoke(body.refreshToken);
   }
 
-  /** The signed-in account */
+  /** The signed-in account; its `status` says whether it awaits approval */
   @ApiBearerAuth()
   @Can.Anyone()
+  @AllowPending()
   @Get('me')
   me(@CurrentUser() user: User) {
     return toUserResponse(user);
@@ -112,6 +116,7 @@ export class AuthController {
    */
   @ApiBearerAuth()
   @Can.Anyone()
+  @AllowPending()
   @AuthThrottle({ perAccount: 'user' })
   @Patch('me/password')
   @HttpCode(204)

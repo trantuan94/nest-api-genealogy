@@ -1,0 +1,1 @@
+ALTER TYPE "app"."user_status" ADD VALUE 'pending';
