@@ -41,7 +41,7 @@ describe('People (integration)', () => {
 
   beforeEach(async () => {
     await db.execute(
-      sql`truncate app.revisions, app.person_names, app.people, app.users, app.refresh_tokens`,
+      sql`truncate app.revisions, app.union_children, app.unions, app.person_names, app.people, app.users, app.refresh_tokens`,
     );
     const redis = await createClient({ url: process.env.REDIS_URL }).connect();
     try {

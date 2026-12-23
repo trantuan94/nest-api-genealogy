@@ -19,3 +19,11 @@ export async function advisoryXactLock(
  * under it, and a password change or a disable writes and revokes under it.
  */
 export const sessionLockKey = (userId: string) => `session:${userId}`;
+
+/**
+ * Taken by every write that changes the tree's shape (a union, a child link,
+ * a root's generation, a lineage): each checks for a cycle and recomputes
+ * generations from a read of the whole structure, which two of them at once
+ * would each read without the other's change.
+ */
+export const TREE_STRUCTURE_LOCK = 'tree:structure';

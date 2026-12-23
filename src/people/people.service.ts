@@ -4,14 +4,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type {
   PaginatedResult,
   Pagination,
   SortOrder,
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
+import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
+import { TreeGenerations } from '../tree/tree-generations.js';
 import type { Revision } from '../revisions/revisions.js';
 import {
   PeopleRepository,
@@ -56,6 +58,7 @@ export class PeopleService {
   constructor(
     private readonly people: PeopleRepository,
     private readonly revisions: Revisions,
+    private readonly generations: TreeGenerations,
   ) {}
 
   async list(query: PeopleQuery): Promise<PaginatedResult<Person>> {
@@ -85,6 +88,15 @@ export class PeopleService {
     return { ...page, data: await this.withNames(page.data) };
   }
 
+  /** The live people among `ids`, with their names; the deleted are left out. */
+  async findLive(ids: string[]): Promise<Person[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.people.find(
+      and(inArray(people.id, ids), presenceIs('live')),
+    );
+    return this.withNames(rows);
+  }
+
   async get(id: string, presence: Presence | 'any' = 'live'): Promise<Person> {
     const row = await this.people.findOne(
       presence === 'any'
@@ -97,34 +109,58 @@ export class PeopleService {
   }
 
   create(input: CreatePerson, context: ChangeContext): Promise<Person> {
-    const { names, ...fields } = input;
-    return this.people.transaction(async (tx) => {
-      const row = await this.people.insert(fields, tx);
-      await this.people.replaceNames(row.id, namesFrom(names), tx);
-      const created = await this.read(row, tx);
-      await this.revisions.record(
-        tx,
-        {
-          entity: 'person',
-          entityId: row.id,
-          action: 'create',
-          before: null,
-          after: toPersonSnapshot(created),
-        },
-        context,
-      );
-      return created;
-    });
+    return this.people.transaction((tx) => this.createIn(tx, input, context));
   }
 
+  /** A new person and its `create` revision, on the caller's transaction. */
+  async createIn(
+    tx: DrizzleTx,
+    input: CreatePerson,
+    context: ChangeContext,
+  ): Promise<Person> {
+    const { names, ...fields } = input;
+    const row = await this.people.insert(fields, tx);
+    await this.people.replaceNames(row.id, namesFrom(names), tx);
+    const created = await this.read(row, tx);
+    await this.revisions.record(
+      tx,
+      {
+        entity: 'person',
+        entityId: row.id,
+        action: 'create',
+        before: null,
+        after: toPersonSnapshot(created),
+      },
+      context,
+    );
+    return created;
+  }
+
+  /**
+   * A generation or a lineage is the tree's shape: changing one takes
+   * `TREE_STRUCTURE_LOCK` and recomputes the generations below. A generation
+   * is set by hand only on a root (409 otherwise, ADR-0003).
+   */
   update(
     id: string,
     patch: UpdatePerson,
     context: ChangeContext,
   ): Promise<Person> {
-    return this.change(id, 'live', 'update', context, async (tx) => {
-      await this.people.updateById(id, patch, tx);
-    });
+    const structural =
+      patch.generation !== undefined || patch.lineage !== undefined;
+    return this.change(
+      id,
+      'live',
+      'update',
+      context,
+      async (tx) => {
+        if (patch.generation !== undefined) {
+          await this.generations.assertRoot(tx, id);
+        }
+        await this.people.updateById(id, patch, tx);
+      },
+      { structural },
+    );
   }
 
   replaceNames(
@@ -187,8 +223,11 @@ export class PeopleService {
     action: 'update' | 'delete' | 'restore',
     context: ChangeContext,
     write: (tx: DrizzleTx) => Promise<void>,
+    { structural = false } = {},
   ): Promise<Person> {
     return this.people.transaction(async (tx) => {
+      // The tree first, then the row: the order every structural write uses.
+      if (structural) await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
       const locked = await this.people.lock(id, presence, tx);
       if (!locked) throw new NotFoundException(NOT_FOUND);
       const before = toPersonSnapshot(await this.read(locked, tx));
@@ -211,7 +250,9 @@ export class PeopleService {
         },
         context,
       );
-      return current;
+      if (!structural) return current;
+      await this.generations.recompute(tx, context);
+      return this.read((await this.people.findById(id, tx))!, tx);
     });
   }
 
