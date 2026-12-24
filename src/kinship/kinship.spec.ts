@@ -546,6 +546,18 @@ describe('kinshipBetween', () => {
     expect(between('Cả', 'Lạ', given)).toBe(UNRELATED);
   });
 
+  it('keeps a parent and child when the other parent is deleted, whichever it is', () => {
+    for (const [gone, left, term] of [
+      ['Cả', 'Dâu', 'mẹ'],
+      ['Dâu', 'Cả', 'bố'],
+    ] as const) {
+      const deleted = tree();
+      deleted.people = deleted.people.filter((p) => p.id !== gone);
+      expect(between('An', left, deleted)).toMatchObject({ term });
+      expect(between('An', 'Bình', deleted)).toMatchObject({ term: 'em' });
+    }
+  });
+
   it('passes through nobody missing from the tree: a deleted person', () => {
     const given = tree();
     given.people = given.people.filter((p) => p.id !== 'Cả');

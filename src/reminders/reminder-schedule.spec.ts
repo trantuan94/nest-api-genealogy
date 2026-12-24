@@ -61,6 +61,13 @@ describe('ReminderSchedule', () => {
     },
   );
 
+  it('is off when PUBLIC_URL is not https, and says so', () => {
+    const warn = spyOn('warn');
+    start({ ...configured, PUBLIC_URL: 'http://giapha.example' });
+    expect(registry.doesExist('cron', REMINDER_JOB)).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('https'));
+  });
+
   it('is off, with no warning, when REMINDERS_ENABLED is false', () => {
     const warn = spyOn('warn');
     start({ ...configured, REMINDERS_ENABLED: false });

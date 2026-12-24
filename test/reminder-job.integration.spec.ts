@@ -1,7 +1,11 @@
 import { type INestApplication, Logger } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
-import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import {
+  InMemoryMailTransport,
+  MailTimeoutError,
+  MailTransport,
+} from '@nestjs/mail';
 import { Test } from '@nestjs/testing';
 import { createClient } from '@redis/client';
 import { sql } from 'drizzle-orm';
@@ -225,22 +229,71 @@ describe('Reminder job (integration)', () => {
       .mockImplementation(() => {});
     // Permanent, so not retried within the run. `an` is the first in line.
     mailbox.failNext(
-      Object.assign(new Error('550 <an@example.com> unknown'), {
-        permanent: true,
-      }),
+      Object.assign(
+        new Error(
+          '550 <An@Example.com> blocked https://giapha.example/x?token=abc.def',
+        ),
+        {
+          permanent: true,
+        },
+      ),
     );
     expect(await job.run(NOW)).toEqual({ sent: 1, failed: 1 });
     expect(recipients()).toEqual(['dau@example.com']);
     expect(await deliveries()).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({
-        reason: expect.stringContaining('550 <[recipient]>') as string,
+        reason:
+          '550 <[recipient]> blocked https://giapha.example/x?token=[token]',
       }),
       expect.any(String),
     );
 
     expect(await job.run(NOW)).toEqual({ sent: 1, failed: 0 });
     expect(recipients()).toEqual(['an@example.com', 'dau@example.com']);
+  });
+
+  it('takes a mail the server never answered for as sent, and does not repeat it', async () => {
+    const f = await family();
+    await linked('an', f.an);
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    const send = vi
+      .spyOn(mailbox, 'send')
+      .mockRejectedValue(new MailTimeoutError('data', 300_000));
+    expect(await job.run(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(warn).toHaveBeenCalledOnce();
+    expect((await deliveries()).map(({ sent }) => sent)).toEqual([true]);
+    await job.run(day(21));
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('gives back a mail that timed out before it was handed over', async () => {
+    const f = await family();
+    await linked('an', f.an);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const send = vi
+      .spyOn(mailbox, 'send')
+      .mockRejectedValue(new MailTimeoutError('connect', 1));
+    expect(await job.run(NOW)).toEqual({ sent: 0, failed: 1 });
+    expect(send.mock.calls.length).toBeGreaterThan(1);
+    expect(await deliveries()).toEqual([]);
+  });
+
+  it('leaves out an account that unsubscribed while the run was under way', async () => {
+    const f = await family();
+    const accounts = [await linked('an', f.an), await linked('dau', f.dau)];
+    const send = mailbox.send.bind(mailbox);
+    vi.spyOn(mailbox, 'send').mockImplementationOnce(async (...args) => {
+      await db.execute(
+        sql`update app.users set reminders_enabled = false where id = ${accounts[1]!}`,
+      );
+      return send(...args);
+    });
+    expect(await job.run(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(recipients()).toEqual(['an@example.com']);
+    expect(await deliveries()).toHaveLength(1);
   });
 
   it('sends once when several instances run at the same moment', async () => {

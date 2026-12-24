@@ -52,6 +52,13 @@ export class ReminderSchedule
       this.logger.warn({ missing }, 'Giỗ reminders are off: not configured');
       return;
     }
+    // RFC 8058: a one-click unsubscribe is an https link.
+    if (
+      !this.config.get('PUBLIC_URL', { infer: true })?.startsWith('https://')
+    ) {
+      this.logger.warn('Giỗ reminders are off: PUBLIC_URL is not https');
+      return;
+    }
     const cron = this.config.get('REMINDERS_CRON', { infer: true });
     this.registry.addCronJob(
       REMINDER_JOB,

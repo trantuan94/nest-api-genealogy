@@ -175,7 +175,7 @@ export const envVariables = z.object({
   MAIL_FROM: blankable(z.string()),
   /**
    * Where this API is reached from outside (`https://giapha.example.com`), to
-   * build the links a mail carries. Unset: reminders stay off.
+   * build the links a mail carries. Unset, or not https: reminders stay off.
    */
   PUBLIC_URL: blankable(
     z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),

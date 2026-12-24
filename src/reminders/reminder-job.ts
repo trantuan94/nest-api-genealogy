@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Mailer } from '@nestjs/mail';
+import { Mailer, MailTimeoutError } from '@nestjs/mail';
 import type { Env } from '../config/env.js';
 import {
   type Anniversary,
@@ -17,11 +17,15 @@ import { KinshipService } from '../kinship/kinship.service.js';
 import { fullNameOf } from '../people/person.js';
 import { reminderCircles } from './reminder-circle.js';
 import { digestMail } from './reminder-digest.js';
-import { type Recipient, RemindersRepository } from './reminders.repository.js';
+import {
+  type DueGio,
+  type Recipient,
+  RemindersRepository,
+} from './reminders.repository.js';
 import { signUnsubscribeToken } from './unsubscribe-token.js';
 
 export interface ReminderRun {
-  /** Mails sent, one per account. */
+  /** Mails sent, one per account; one the server never answered for included. */
   sent: number;
   /** Accounts whose mail failed: the next run tries again. */
   failed: number;
@@ -69,12 +73,18 @@ export class ReminderJob {
       anniversary,
       circle: circleOf(anniversary.person.id),
     }));
-    for (const recipient of recipients) {
+    for (const listed of recipients) {
       if (signal?.aborted) break;
-      const own = due
-        .filter(({ circle }) => circle.has(recipient.personId))
-        .map(({ anniversary }) => anniversary);
+      let recipient = listed;
       try {
+        // Asked again: a slow mail server makes a long run, in which an
+        // account may have unsubscribed or been disabled.
+        const current = await this.reminders.recipient(listed.id);
+        if (!current) continue;
+        recipient = current;
+        const own = due
+          .filter(({ circle }) => circle.has(current.personId))
+          .map(({ anniversary }) => anniversary);
         const seen = this.kinships.seenBy(recipient, tree);
         if (await this.remind(recipient, own, seen)) run.sent++;
       } catch (error) {
@@ -94,25 +104,18 @@ export class ReminderJob {
     own: Anniversary[],
     tree: KinTree,
   ): Promise<boolean> {
-    const claimed = await this.reminders.claim(
-      recipient.id,
-      own.map(({ person, date }) => ({
-        personId: person.id,
-        occursOn: isoOf(date),
-      })),
-    );
+    const claimed = await this.reminders.claim(recipient.id, own.map(dueOf));
     if (claimed.length === 0) return false;
     const ids = claimed.map(({ id }) => id);
-    const keys = new Set(claimed.map((c) => `${c.personId} ${c.occursOn}`));
+    const keys = new Set(claimed.map(keyOf));
     try {
       await this.mailer.send({
         to: recipient.email,
+        retry: { retryIf: (error) => !mayHaveGone(error) },
         ...digestMail({
           recipientName: recipient.displayName,
           gios: own
-            .filter(({ person, date }) =>
-              keys.has(`${person.id} ${isoOf(date)}`),
-            )
+            .filter((anniversary) => keys.has(keyOf(dueOf(anniversary))))
             .map((anniversary) => ({
               ...anniversary,
               fullName: fullNameOf(anniversary.person),
@@ -126,8 +129,14 @@ export class ReminderJob {
         }),
       });
     } catch (error) {
-      await this.reminders.release(ids);
-      throw error;
+      if (!mayHaveGone(error)) {
+        await this.reminders.release(ids);
+        throw error;
+      }
+      this.logger.warn(
+        { accountId: recipient.id, reason: reasonOf(error, recipient) },
+        'The mail server never answered for a giỗ reminder: taken as sent',
+      );
     }
     // Past here the mail is gone: a failure must not give the claim back.
     try {
@@ -149,9 +158,30 @@ export class ReminderJob {
   }
 }
 
-/** An SMTP server's refusal names the address it refused: not for the log. */
+const dueOf = ({ person, date }: Anniversary): DueGio => ({
+  personId: person.id,
+  occursOn: isoOf(date),
+});
+
+const keyOf = ({ personId, occursOn }: DueGio): string =>
+  `${personId} ${occursOn}`;
+
+/**
+ * Whether the server may have the mail though the send failed: it was handed
+ * over and no answer came in time. Sent again, today or tomorrow, it could
+ * arrive once for every try.
+ */
+const mayHaveGone = (error: unknown): boolean =>
+  error instanceof MailTimeoutError && error.phase === 'data';
+
+/**
+ * An SMTP server's refusal can quote the address it refused, in any case, or
+ * a link of the mail, whose token turns reminders off: not for the log.
+ */
 const reasonOf = (error: unknown, { email }: Recipient): string =>
-  (error instanceof Error ? error.message : String(error)).replaceAll(
-    email,
-    '[recipient]',
-  );
+  (error instanceof Error ? error.message : String(error))
+    .replace(
+      new RegExp(email.replace(/[^\w@]/g, String.raw`\$&`), 'gi'),
+      '[recipient]',
+    )
+    .replace(/token=\S+/gi, 'token=[token]');

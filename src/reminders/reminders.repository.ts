@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
 import { presenceIs } from '../people/people.repository.js';
 import { people } from '../people/people.table.js';
@@ -32,6 +32,15 @@ export class RemindersRepository {
 
   /** Active accounts that opted in and are a live, living person of the tree. */
   recipients(): Promise<Recipient[]> {
+    return this.wanting();
+  }
+
+  /** The account as it stands now; undefined once it no longer wants a mail. */
+  async recipient(accountId: string): Promise<Recipient | undefined> {
+    return (await this.wanting(eq(users.id, accountId)))[0];
+  }
+
+  private wanting(which?: SQL): Promise<Recipient[]> {
     return this.db
       .select({ ...USER_COLUMNS, personId: people.id })
       .from(users)
@@ -42,6 +51,7 @@ export class RemindersRepository {
           eq(users.status, 'active'),
           eq(people.isLiving, true),
           presenceIs('live'),
+          which,
         ),
       )
       .orderBy(asc(users.id));

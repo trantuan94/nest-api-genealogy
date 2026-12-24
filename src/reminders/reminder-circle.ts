@@ -1,5 +1,4 @@
-import type { KinTree } from '../kinship/kinship.js';
-import { LINE_RELATIONS } from '../tree/unions.table.js';
+import { buildGraph, type KinTree } from '../kinship/kinship.js';
 
 /**
  * Who is reminded of a person's giỗ (GLOSSARY.md → *Giỗ reminder*,
@@ -10,44 +9,19 @@ import { LINE_RELATIONS } from '../tree/unions.table.js';
  * reminded nor passed through.
  */
 export const reminderCircles = (tree: KinTree, maxGenerations: number) => {
-  const live = new Set(tree.people.map((person) => person.id));
-  const childrenOf = new Map<string, string[]>();
-  const spousesOf = new Map<string, string[]>();
-  const add = (map: Map<string, string[]>, key: string, value: string) => {
-    const list = map.get(key);
-    if (list) list.push(value);
-    else map.set(key, [value]);
-  };
-  const partners = new Map<string, string[]>();
-  for (const union of tree.unions) {
-    const both = [union.partnerAId, union.partnerBId].filter(
-      (id): id is string => id !== null && live.has(id),
-    );
-    partners.set(union.id, both);
-    const [a, b] = both;
-    if (a && b) {
-      add(spousesOf, a, b);
-      add(spousesOf, b, a);
-    }
-  }
-  for (const { unionId, childId, relation } of tree.children) {
-    if (!live.has(childId) || !LINE_RELATIONS.includes(relation)) continue;
-    for (const parent of partners.get(unionId) ?? []) {
-      add(childrenOf, parent, childId);
-    }
-  }
+  const { children, spouses } = buildGraph(tree);
 
   return (deceasedId: string): Set<string> => {
     const line = new Set([deceasedId]);
     let generation = [deceasedId];
     for (let depth = 1; depth <= maxGenerations && generation.length; depth++) {
       generation = [
-        ...new Set(generation.flatMap((id) => childrenOf.get(id) ?? [])),
+        ...new Set(generation.flatMap((id) => children.get(id) ?? [])),
       ];
       for (const id of generation) line.add(id);
     }
     const circle = new Set(
-      [...line].flatMap((id) => [id, ...(spousesOf.get(id) ?? [])]),
+      [...line].flatMap((id) => [id, ...(spouses.get(id) ?? [])]),
     );
     circle.delete(deceasedId);
     return circle;

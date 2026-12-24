@@ -88,6 +88,14 @@ describe('reminderCircles', () => {
     expect(circle('tổ', 5, without)).toEqual(sorted('bà', 'nuôi'));
   });
 
+  it('reaches the children of one whose spouse is deleted', () => {
+    const without = {
+      ...tree,
+      people: tree.people.filter(({ id }) => id !== 'tổ'),
+    };
+    expect(circle('bà', 1, without)).toEqual(sorted('con', 'nuôi', 'dâu'));
+  });
+
   it('ends on a line folded on itself', () => {
     const folded: KinTree = {
       people: ['a', 'b'].map(person),
