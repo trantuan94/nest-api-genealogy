@@ -2,7 +2,6 @@ import {
   applyDecorators,
   Controller,
   Get,
-  Header,
   HttpCode,
   Post,
   Query,
@@ -13,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { Env } from '../config/env.js';
+import { HtmlPage } from '../pages/html-page.js';
 import { AuthThrottle } from '../throttling/throttles.js';
 import { UsersService } from '../users/users.service.js';
 import { confirmPage, donePage, invalidLinkPage } from './unsubscribe-pages.js';
@@ -25,19 +25,8 @@ import { verifyUnsubscribeToken } from './unsubscribe-token.js';
  */
 export const UNSUBSCRIBE_PER_IP = 300;
 
-/**
- * An HTML page, never cached. `Referrer-Policy: same-origin` in place of
- * `no-referrer`, under which a browser posts the page's form with
- * `Origin: null`: one that sends no `Sec-Fetch-Site` (an old one, or any over
- * plain http) would then be refused by the CSRF check.
- */
-const HtmlPage = () =>
-  applyDecorators(
-    AuthThrottle({ perIp: UNSUBSCRIBE_PER_IP }),
-    Header('Content-Type', 'text/html; charset=utf-8'),
-    Header('Cache-Control', 'no-store'),
-    Header('Referrer-Policy', 'same-origin'),
-  );
+const UnsubscribePage = () =>
+  applyDecorators(HtmlPage(), AuthThrottle({ perIp: UNSUBSCRIBE_PER_IP }));
 
 /**
  * The one-click unsubscribe link of a giỗ reminder: no sign-in, the signed
@@ -69,7 +58,7 @@ export class RemindersController {
     return invalidLinkPage();
   }
 
-  @HtmlPage()
+  @UnsubscribePage()
   @Get()
   confirm(
     @Query('token') token: unknown,
@@ -80,7 +69,7 @@ export class RemindersController {
       : this.refuse(res);
   }
 
-  @HtmlPage()
+  @UnsubscribePage()
   @Post()
   @HttpCode(200)
   async unsubscribe(

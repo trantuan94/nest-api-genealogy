@@ -10,6 +10,8 @@ export interface User {
   status: UserStatus;
   /** Asked for giỗ reminders by email (`PUT /me/reminders`). */
   remindersEnabled: boolean;
+  /** Null until the password first changes. */
+  passwordChangedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

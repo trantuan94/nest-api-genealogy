@@ -161,9 +161,9 @@ export const envVariables = z.object({
   JWT_AUDIENCE: z.string().min(1).optional(),
 
   /**
-   * The SMTP server giỗ reminders go out through. Unset: no mail is sent
-   * (`LogMailTransport` logs it instead) and reminders stay off; the
-   * application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
+   * The SMTP server every mail goes out through. Unset: no mail is sent
+   * (`LogMailTransport` logs it instead), giỗ reminders and password resets
+   * stay off, and the application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
    * else upgrades with STARTTLS, required.
    */
   MAIL_HOST: blankable(z.string()),
@@ -175,7 +175,8 @@ export const envVariables = z.object({
   MAIL_FROM: blankable(z.string()),
   /**
    * Where this API is reached from outside (`https://giapha.example.com`), to
-   * build the links a mail carries. Unset, or not https: reminders stay off.
+   * build the links a mail carries. Unset, or not https: reminders and
+   * password resets stay off (resets also work on http://localhost).
    */
   PUBLIC_URL: blankable(
     z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),

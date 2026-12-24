@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Mailer, MailTimeoutError } from '@nestjs/mail';
+import { Mailer } from '@nestjs/mail';
 import type { Env } from '../config/env.js';
 import {
   type Anniversary,
@@ -14,6 +14,7 @@ import {
 } from '../events/event-date.js';
 import { kinshipBetween, type KinTree } from '../kinship/kinship.js';
 import { KinshipService } from '../kinship/kinship.service.js';
+import { mailFailureOf, mayHaveGone } from '../mail/mail-error.js';
 import { fullNameOf } from '../people/person.js';
 import { reminderCircles } from './reminder-circle.js';
 import { digestMail } from './reminder-digest.js';
@@ -90,7 +91,10 @@ export class ReminderJob {
       } catch (error) {
         run.failed++;
         this.logger.warn(
-          { accountId: recipient.id, reason: reasonOf(error, recipient) },
+          {
+            accountId: recipient.id,
+            reason: mailFailureOf(error, recipient.email),
+          },
           'A giỗ reminder was not sent; the next run tries again',
         );
       }
@@ -134,7 +138,10 @@ export class ReminderJob {
         throw error;
       }
       this.logger.warn(
-        { accountId: recipient.id, reason: reasonOf(error, recipient) },
+        {
+          accountId: recipient.id,
+          reason: mailFailureOf(error, recipient.email),
+        },
         'The mail server never answered for a giỗ reminder: taken as sent',
       );
     }
@@ -165,23 +172,3 @@ const dueOf = ({ person, date }: Anniversary): DueGio => ({
 
 const keyOf = ({ personId, occursOn }: DueGio): string =>
   `${personId} ${occursOn}`;
-
-/**
- * Whether the server may have the mail though the send failed: it was handed
- * over and no answer came in time. Sent again, today or tomorrow, it could
- * arrive once for every try.
- */
-const mayHaveGone = (error: unknown): boolean =>
-  error instanceof MailTimeoutError && error.phase === 'data';
-
-/**
- * An SMTP server's refusal can quote the address it refused, in any case, or
- * a link of the mail, whose token turns reminders off: not for the log.
- */
-const reasonOf = (error: unknown, { email }: Recipient): string =>
-  (error instanceof Error ? error.message : String(error))
-    .replace(
-      new RegExp(email.replace(/[^\w@]/g, String.raw`\$&`), 'gi'),
-      '[recipient]',
-    )
-    .replace(/token=\S+/gi, 'token=[token]');

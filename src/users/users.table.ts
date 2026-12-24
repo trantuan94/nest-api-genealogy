@@ -40,6 +40,12 @@ export const users = appSchema.table('users', {
   status: userStatus('status').notNull().default('active'),
   /** The account asked for giỗ reminders by email; off until it does. */
   remindersEnabled: boolean('reminders_enabled').notNull().default(false),
+  /**
+   * When the password last changed, null until it does. An access token
+   * carries it once set, and one that carries another, or none, is then
+   * refused (`JwtAuth`).
+   */
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
