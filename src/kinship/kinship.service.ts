@@ -2,23 +2,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PeopleService } from '../people/people.service.js';
 import { PersonPolicy } from '../people/person.policy.js';
 import type { User } from '../users/user.js';
-import { type KinBirth, type Kinship, kinshipBetween } from './kinship.js';
+import { withoutDayParts } from '../events/event-date.js';
+import { type Kinship, kinshipBetween } from './kinship.js';
 import { KinshipRepository } from './kinship.repository.js';
-
-/** Two people the tree does not connect at all. */
-export const UNRELATED: Kinship = {
-  term: null,
-  reciprocalTerm: null,
-  ambiguous: false,
-  generationDelta: 0,
-  path: [],
-  description: '',
-  otherPaths: [],
-};
-
-/** A birth as a reader who may not see its day sees it (`withoutBirthDay`). */
-const yearOnly = (birth: KinBirth | null): KinBirth | null =>
-  birth && { ...birth, month: null, day: null };
 
 /**
  * What two people of the tree call each other (`kinshipBetween`), over the
@@ -42,7 +28,7 @@ export class KinshipService {
       throw new BadRequestException('A person has no kinship with themself');
     }
     await Promise.all([this.people.get(a), this.people.get(b)]);
-    return kinshipBetween(await this.load(reader), a, b) ?? UNRELATED;
+    return kinshipBetween(await this.load(reader), a, b);
   }
 
   private async load(reader: User) {
@@ -53,7 +39,7 @@ export class KinshipService {
         ...person,
         birth: this.policy.readSensitive(reader, { isLiving })
           ? person.birth
-          : yearOnly(person.birth),
+          : person.birth && withoutDayParts(person.birth),
       })),
     };
   }

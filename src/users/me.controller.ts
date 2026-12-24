@@ -3,12 +3,12 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequestId } from '../logging/request-id.decorator.js';
+import { KinshipService } from '../kinship/kinship.service.js';
 import {
   type OwnPersonPatch,
   ownPersonPatchSchema,
+  personIdSchema,
 } from '../people/people.schemas.js';
-import { KinshipService } from '../kinship/kinship.service.js';
-import { personIdSchema } from '../people/people.schemas.js';
 import { PeopleService } from '../people/people.service.js';
 import { FULL_VIEW, toPersonResponse } from '../people/person-response.js';
 import type { User } from './user.js';

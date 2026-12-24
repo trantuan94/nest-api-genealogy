@@ -69,6 +69,14 @@ export class PeopleRepository extends BasePgRepository<typeof people> {
   }
 
   /**
+   * The person linked to `accountId`, if any. Never a deleted one: deleting
+   * a person unlinks it.
+   */
+  findLinked(accountId: string): Promise<PersonRow | undefined> {
+    return this.findOne(eq(people.accountId, accountId));
+  }
+
+  /**
    * The person linked to `accountId`, its row locked until `tx` ends: an
    * account's own change reads, under the lock, that it still is. Never a
    * deleted one: deleting a person unlinks it.

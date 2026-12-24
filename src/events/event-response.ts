@@ -1,4 +1,4 @@
-import type { RecordedDate } from './event-date.js';
+import { type RecordedDate, withoutDayParts } from './event-date.js';
 import type { EventRow } from './events.repository.js';
 
 export const dateOf = (event: EventRow): RecordedDate => ({
@@ -29,8 +29,7 @@ export type EventSnapshot = ReturnType<typeof toEventSnapshot>;
 
 /**
  * A birth as a reader who may not see a living person's sensitive fields
- * sees it: the year, never the month or the day — left out, not nulled, as
- * `withoutHidden` does. Anything else passes unchanged.
+ * sees it (`withoutDayParts`). Anything else passes unchanged.
  */
 export const withoutBirthDay = <T extends Record<string, unknown>>(
   view: T,
@@ -39,13 +38,7 @@ export const withoutBirthDay = <T extends Record<string, unknown>>(
   if (mayReadSensitive || view['kind'] !== 'birth') return view;
   const date = view['date'] as RecordedDate | undefined;
   if (!date) return view;
-  const year = {
-    calendar: date.calendar,
-    year: date.year,
-    qualifier: date.qualifier,
-    yearTo: date.yearTo,
-  };
-  return { ...view, date: year };
+  return { ...view, date: withoutDayParts(date) };
 };
 
 export const toEventResponse = (event: EventRow, mayReadSensitive: boolean) =>

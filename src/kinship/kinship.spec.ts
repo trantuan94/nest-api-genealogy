@@ -4,6 +4,7 @@ import {
   type KinBirth,
   type KinTree,
   MAX_CHAINS_PER_ANCESTOR,
+  UNRELATED,
   compareBirths,
   kinshipBetween,
 } from './kinship.js';
@@ -255,7 +256,7 @@ describe('kinshipBetween', () => {
       });
       expect(between('An', 'Nuôi', given)).toMatchObject({
         term: 'em họ',
-        description: 'con trai nuôi của con trai của bố của bố',
+        description: 'con trai nuôi của con trai của bố của bố (bên nội)',
       });
       expect(between('Nuôi', 'Ba', given)).toMatchObject({
         term: 'bố',
@@ -264,6 +265,17 @@ describe('kinshipBetween', () => {
           { personId: 'Ba', relation: 'parent', adopted: true },
         ],
       });
+    });
+
+    it('says on which side a cousin is, and no side for nearer kin', () => {
+      expect(between('An', 'Dũng')!.description).toBe(
+        'con trai của con trai của bố của bố (bên nội)',
+      );
+      expect(between('Cường', 'An')!.description).toBe(
+        'con trai của con trai của bố của mẹ (bên ngoại)',
+      );
+      expect(between('An', 'Ba')!.description).toBe('con trai của bố của bố');
+      expect(between('Em', 'Cường')!.description).not.toContain('bên');
     });
 
     it('lists the other paths: a child born to one union and adopted by another', () => {
@@ -283,8 +295,8 @@ describe('kinshipBetween', () => {
         ]),
       ).toEqual(
         expect.arrayContaining([
-          ['em họ', 'con trai của con gái của bố của bố'],
-          ['em họ', 'con trai nuôi của con trai của bố của bố'],
+          ['em họ', 'con trai của con gái của bố của bố (bên nội)'],
+          ['em họ', 'con trai nuôi của con trai của bố của bố (bên nội)'],
         ]),
       );
     });
@@ -525,19 +537,19 @@ describe('kinshipBetween', () => {
   });
 
   it('finds nothing between a person and themself, unknown people, or strangers', () => {
-    expect(between('An', 'An')).toBeUndefined();
-    expect(between('An', 'nobody')).toBeUndefined();
+    expect(between('An', 'An')).toBe(UNRELATED);
+    expect(between('An', 'nobody')).toBe(UNRELATED);
     const given = tree();
     given.people.push({ id: 'Lạ', gender: 'male', birth: null });
-    expect(between('An', 'Lạ', given)).toBeUndefined();
+    expect(between('An', 'Lạ', given)).toBe(UNRELATED);
     // Cả has a married son, but Lạ is not his wife's parent.
-    expect(between('Cả', 'Lạ', given)).toBeUndefined();
+    expect(between('Cả', 'Lạ', given)).toBe(UNRELATED);
   });
 
   it('passes through nobody missing from the tree: a deleted person', () => {
     const given = tree();
     given.people = given.people.filter((p) => p.id !== 'Cả');
-    expect(between('An', 'Tổ', given)).toBeUndefined();
+    expect(between('An', 'Tổ', given)).toBe(UNRELATED);
   });
 });
 

@@ -12,8 +12,9 @@ import { type ChildRelation, LINE_RELATIONS } from '../tree/unions.table.js';
 export interface KinBirth {
   calendar: Calendar;
   year: number;
-  month: number | null;
-  day: number | null;
+  /** Absent, as null, when the reader may not see the day (`withoutDayParts`). */
+  month?: number | null;
+  day?: number | null;
   qualifier: Qualifier;
   /** The earliest Julian day the date can mean (`sortKeyOf`). */
   sortKey: number;
@@ -75,6 +76,17 @@ export interface Kinship extends KinPath {
   /** Other ways the two are related, the next best first; at most three. */
   otherPaths: KinPath[];
 }
+
+/** Two people the tree does not connect at all. */
+export const UNRELATED: Kinship = {
+  term: null,
+  reciprocalTerm: null,
+  ambiguous: false,
+  generationDelta: 0,
+  path: [],
+  description: '',
+  otherPaths: [],
+};
 
 /** A common ancestor this far above either person still gets a term. */
 export const MAX_COLLATERAL_DEPTH = 4;
@@ -230,7 +242,9 @@ export const compareBirths = (
   q: KinBirth | null,
 ): number => {
   if (!p || !q || p.qualifier !== 'exact' || q.qualifier !== 'exact') return 0;
-  if (p.day !== null && q.day !== null) return Math.sign(p.sortKey - q.sortKey);
+  if (typeof p.day === 'number' && typeof q.day === 'number') {
+    return Math.sign(p.sortKey - q.sortKey);
+  }
   if (p.calendar === q.calendar && p.year !== q.year) {
     return Math.sign(p.year - q.year);
   }
@@ -284,6 +298,19 @@ const seniority = (
 const sideOf = (graph: Graph, via: string): Term =>
   pick(genderOf(graph, via), 'nội', 'ngoại');
 
+/** "họ" for kin not of one's own household: two or more generations off the shared line. */
+const hoFor = (removed: number): Term => (removed >= 2 ? ['họ'] : ['']);
+
+/** An ancestor three generations up or more, on any line: cụ, kỵ, tổ đời thứ N. */
+const greatElderWord = (depth: number): string =>
+  depth === 3 ? 'cụ' : depth === 4 ? 'kỵ' : `tổ đời thứ ${depth}`;
+
+const DESCENDANT_WORDS = ['con', 'cháu', 'chắt', 'chút', 'chít'];
+
+/** A descendant `depth` generations down, on any line: con, cháu… cháu đời thứ N. */
+const descendantWord = (depth: number): string =>
+  DESCENDANT_WORDS[depth - 1] ?? `cháu đời thứ ${depth}`;
+
 /** What a descendant `depth` generations down calls its ancestor. */
 const ancestorTerm = (
   graph: Graph,
@@ -299,11 +326,8 @@ const ancestorTerm = (
     );
   }
   if (depth === 3) return combine(['cụ'], sideOf(graph, viaParent));
-  if (depth === 4) return ['kỵ'];
-  return [`tổ đời thứ ${depth}`];
+  return [greatElderWord(depth)];
 };
-
-const DESCENDANT_WORDS = ['con', 'cháu', 'chắt', 'chút', 'chít'];
 
 /** What an ancestor calls a descendant `depth` generations down. */
 const descendantTerm = (
@@ -312,8 +336,7 @@ const descendantTerm = (
   viaChild: string,
 ): Term => {
   if (depth === 2) return combine(['cháu'], sideOf(graph, viaChild));
-  if (depth <= DESCENDANT_WORDS.length) return [DESCENDANT_WORDS[depth - 1]!];
-  return [`cháu đời thứ ${depth}`];
+  return [descendantWord(depth)];
 };
 
 /**
@@ -342,18 +365,14 @@ const elderTerm = (graph: Graph, link: BloodLink): Term => {
         ? maternal
         : [...paternal, ...maternal];
   const vai = senior > 0 ? ['bác'] : senior < 0 ? junior : ['bác', ...junior];
-  const ho = dB >= 2 ? ['họ'] : [''];
-  if (gap === 1) return combine(vai, ho);
-  if (gap === 2) return combine(pick(elderGender, 'ông', 'bà'), vai, ho);
-  return gap === 3 ? ['cụ'] : ['kỵ'];
+  if (gap === 1) return combine(vai, hoFor(dB));
+  if (gap === 2) return combine(pick(elderGender, 'ông', 'bà'), vai, hoFor(dB));
+  return [greatElderWord(gap)];
 };
 
 /** What an elder on another line calls one `gap` generations below it. */
 const youngerTerm = (gap: number, dB: number): Term =>
-  combine(
-    [gap <= 2 ? 'cháu' : gap === 3 ? 'chắt' : 'chút'],
-    dB >= 2 ? ['họ'] : [''],
-  );
+  combine([descendantWord(Math.max(gap, 2))], hoFor(dB));
 
 interface Terms {
   term: Term | null;
@@ -388,7 +407,7 @@ const bloodTerms = (graph: Graph, link: BloodLink): Terms => {
       link.down.at(-2)!,
       link.apexes,
     );
-    const ho = dA >= 2 ? ['họ'] : [''];
+    const ho = hoFor(dA);
     const termFor = (other: string, sign: number) => {
       const older = pick(genderOf(graph, other), 'anh', 'chị');
       return combine(
@@ -557,6 +576,23 @@ const halfNote = (graph: Graph, link: BloodLink): string | undefined => {
   return apex === 'female' ? 'cùng mẹ khác cha' : 'chung một bên cha mẹ';
 };
 
+/**
+ * "bên nội" or "bên ngoại" for cousins (anh/chị/em họ), whose term does not
+ * say on which side they are: through the first person's father or mother.
+ */
+const sideNote = (graph: Graph, link: BloodLink): string | undefined => {
+  const removed = link.up.length - 1;
+  if (removed < 2 || removed !== link.down.length - 1) return undefined;
+  const parent = genderOf(graph, link.up[1]!);
+  if (parent === 'male') return 'bên nội';
+  return parent === 'female' ? 'bên ngoại' : undefined;
+};
+
+const notesOf = (graph: Graph, link: BloodLink): string | undefined =>
+  [sideNote(graph, link), halfNote(graph, link)]
+    .filter((note) => note !== undefined)
+    .join(', ') || undefined;
+
 const isLineParent = (graph: Graph, child: string, parent: string) =>
   graph.parents.get(child)?.some((each) => each.parentId === parent) ?? false;
 
@@ -582,7 +618,7 @@ const candidatesOf = (graph: Graph, a: string, b: string): Candidate[] => {
     terms: bloodTerms(graph, link),
     byBlood: true,
     height: heightOf(link),
-    note: halfNote(graph, link),
+    note: notesOf(graph, link),
   }));
 
   for (const s of graph.spouses.get(a) ?? []) {
@@ -715,17 +751,17 @@ const toPath = (graph: Graph, candidate: Candidate): KinPath => {
 /**
  * How `b` is kin to `a`, best path first: by blood or adoption before by
  * marriage, then the fewest steps, then the nearest common ancestor. Past
- * one marriage, the shortest path with null terms; undefined only when
- * nothing in the tree connects them.
+ * one marriage, the shortest path with null terms; `UNRELATED` when nothing
+ * in the tree connects them (or `a` is `b`, or either is not in it).
  */
 export const kinshipBetween = (
   tree: KinTree,
   a: string,
   b: string,
-): Kinship | undefined => {
+): Kinship => {
   const graph = buildGraph(tree);
   if (a === b || !graph.person.has(a) || !graph.person.has(b)) {
-    return undefined;
+    return UNRELATED;
   }
   const candidates = candidatesOf(graph, a, b).sort(
     (p, q) =>
@@ -735,7 +771,7 @@ export const kinshipBetween = (
   );
   const [best, ...rest] =
     candidates.length > 0 ? candidates : [anyPath(graph, a, b) ?? []].flat();
-  if (!best) return undefined;
+  if (!best) return UNRELATED;
   return {
     ...toPath(graph, best),
     otherPaths: rest

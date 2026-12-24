@@ -31,6 +31,23 @@ export interface RecordedDate {
   yearTo: number | null;
 }
 
+/** The parts of a date that tell its day, beyond the year. */
+const DAY_PARTS = ['month', 'day', 'isLeapMonth'] as const;
+type DayPart = (typeof DAY_PARTS)[number];
+
+/**
+ * A date with its day left out, the year kept: what a reader who may not
+ * see a living person's sensitive fields sees of a birth. Left out, not
+ * nulled, as `withoutHidden` does.
+ */
+export const withoutDayParts = <T extends object>(
+  date: T,
+): Omit<T, DayPart> => {
+  const year = { ...date } as Record<string, unknown>;
+  for (const part of DAY_PARTS) delete year[part];
+  return year as Omit<T, DayPart>;
+};
+
 export interface SolarDay {
   year: number;
   month: number;

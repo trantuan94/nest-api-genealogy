@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { personIdSchema } from '../people/people.schemas.js';
 import { ROLES } from './roles.js';
 import { SETTABLE_STATUSES, USER_STATUSES } from './users.table.js';
 
@@ -34,6 +35,6 @@ export type ListPending = z.infer<typeof listPendingSchema>;
 export const approveSchema = z.strictObject({
   role: z.enum(ROLES).default('member'),
   /** The person of the tree the account is, linked on approval. */
-  personId: z.uuid().optional(),
+  personId: personIdSchema.optional(),
 });
 export type Approve = z.infer<typeof approveSchema>;
