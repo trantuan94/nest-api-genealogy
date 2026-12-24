@@ -507,6 +507,8 @@ const inLawTerms = (graph: Graph, x: string, link: BloodLink): Terms => {
 interface Candidate {
   path: KinStep[];
   terms: Terms;
+  /** Blood or adoption ranks before marriage, whatever the steps. */
+  byBlood: boolean;
   /** How far up the common ancestor is: nearer first. */
   height: number;
   note?: string;
@@ -555,32 +557,53 @@ const halfNote = (graph: Graph, link: BloodLink): string | undefined => {
   return apex === 'female' ? 'cùng mẹ khác cha' : 'chung một bên cha mẹ';
 };
 
+const isLineParent = (graph: Graph, child: string, parent: string) =>
+  graph.parents.get(child)?.some((each) => each.parentId === parent) ?? false;
+
+/**
+ * A path through a marriage that only restates blood: one passing a person
+ * twice, or a "step" child who is the person's own — the couple's child.
+ */
+const restatesBlood = (graph: Graph, x: string, link: BloodLink): boolean => {
+  const ids = [x, ...bloodIds(link)];
+  if (new Set(ids).size !== ids.length) return true;
+  const ownChild = link.down.at(-2);
+  return (
+    link.up.length === 1 &&
+    ownChild !== undefined &&
+    isLineParent(graph, ownChild, x)
+  );
+};
+
+/** Every way `b` is kin to `a`: by blood, through one marriage, as thông gia. */
 const candidatesOf = (graph: Graph, a: string, b: string): Candidate[] => {
-  const blood = bloodLinks(graph, a, b).map((link): Candidate => ({
+  const found = bloodLinks(graph, a, b).map((link): Candidate => ({
     path: stepsOf(graph, bloodIds(link)),
     terms: bloodTerms(graph, link),
+    byBlood: true,
     height: heightOf(link),
     note: halfNote(graph, link),
   }));
-  if (blood.length > 0) return blood;
 
-  const byMarriage: Candidate[] = [];
   for (const s of graph.spouses.get(a) ?? []) {
     if (s === b) {
-      byMarriage.push({
+      found.push({
         path: stepsOf(graph, [a, b]),
         terms: {
           term: pick(genderOf(graph, b), 'chồng', 'vợ'),
           reciprocal: pick(genderOf(graph, a), 'chồng', 'vợ'),
         },
+        byBlood: false,
         height: 0,
       });
       continue;
     }
     for (const link of bloodLinks(graph, s, b)) {
-      byMarriage.push({
+      if (restatesBlood(graph, a, link)) continue;
+      found.push({
         path: stepsOf(graph, [a, ...bloodIds(link)]),
         terms: inLawTerms(graph, a, link),
+        byBlood: false,
         height: heightOf(link),
       });
     }
@@ -588,31 +611,69 @@ const candidatesOf = (graph: Graph, a: string, b: string): Candidate[] => {
   for (const t of graph.spouses.get(b) ?? []) {
     if (t === a) continue;
     for (const link of bloodLinks(graph, t, a)) {
+      if (restatesBlood(graph, b, link)) continue;
       const terms = inLawTerms(graph, b, link);
-      byMarriage.push({
+      found.push({
         path: stepsOf(graph, [b, ...bloodIds(link)].reverse()),
         terms: { term: terms.reciprocal, reciprocal: terms.term },
+        byBlood: false,
         height: heightOf(link),
       });
     }
   }
-  if (byMarriage.length > 0) return byMarriage;
 
   // Thông gia: a child of one married a child of the other.
-  const isParent = (child: string, parent: string) =>
-    graph.parents.get(child)?.some((each) => each.parentId === parent) ?? false;
   for (const [child] of graph.parents) {
-    if (!isParent(child, a)) continue;
+    if (!isLineParent(graph, child, a)) continue;
     for (const spouse of graph.spouses.get(child) ?? []) {
-      if (!isParent(spouse, b)) continue;
-      byMarriage.push({
+      if (!isLineParent(graph, spouse, b)) continue;
+      found.push({
         path: stepsOf(graph, [a, child, spouse, b]),
         terms: { term: ['thông gia'], reciprocal: ['thông gia'] },
+        byBlood: false,
         height: 1,
       });
     }
   }
-  return byMarriage;
+  return found;
+};
+
+/**
+ * The fewest steps from `a` to `b` over every parent, child and marriage
+ * link, for two people related past the convention's reach: no term, the
+ * path alone. Breadth first, so linear in the tree.
+ */
+const anyPath = (graph: Graph, a: string, b: string): Candidate | undefined => {
+  const children = new Map<string, string[]>();
+  for (const [child, list] of graph.parents) {
+    for (const { parentId } of list) {
+      children.set(parentId, [...(children.get(parentId) ?? []), child]);
+    }
+  }
+  const cameFrom = new Map<string, string | null>([[a, null]]);
+  const queue = [a];
+  for (let next = 0; next < queue.length && !cameFrom.has(b); next++) {
+    const id = queue[next]!;
+    const neighbours = [
+      ...(graph.parents.get(id) ?? []).map((each) => each.parentId),
+      ...(children.get(id) ?? []),
+      ...(graph.spouses.get(id) ?? []),
+    ];
+    for (const other of neighbours) {
+      if (cameFrom.has(other)) continue;
+      cameFrom.set(other, id);
+      queue.push(other);
+    }
+  }
+  if (!cameFrom.has(b)) return undefined;
+  const ids = [b];
+  for (let at = cameFrom.get(b); at; at = cameFrom.get(at)) ids.unshift(at);
+  return {
+    path: stepsOf(graph, ids),
+    terms: NO_TERMS,
+    byBlood: false,
+    height: 0,
+  };
 };
 
 const STEP_WORDS: Record<KinStepRelation, [string, string, string]> = {
@@ -652,10 +713,10 @@ const toPath = (graph: Graph, candidate: Candidate): KinPath => {
 };
 
 /**
- * How `b` is kin to `a`, best path first: by blood or adoption when there
- * is any, by marriage only when not; then the fewest steps, then the
- * nearest common ancestor.
- * Undefined when nothing in the tree connects them within one marriage.
+ * How `b` is kin to `a`, best path first: by blood or adoption before by
+ * marriage, then the fewest steps, then the nearest common ancestor. Past
+ * one marriage, the shortest path with null terms; undefined only when
+ * nothing in the tree connects them.
  */
 export const kinshipBetween = (
   tree: KinTree,
@@ -666,9 +727,14 @@ export const kinshipBetween = (
   if (a === b || !graph.person.has(a) || !graph.person.has(b)) {
     return undefined;
   }
-  const [best, ...rest] = candidatesOf(graph, a, b).sort(
-    (p, q) => p.path.length - q.path.length || p.height - q.height,
+  const candidates = candidatesOf(graph, a, b).sort(
+    (p, q) =>
+      Number(q.byBlood) - Number(p.byBlood) ||
+      p.path.length - q.path.length ||
+      p.height - q.height,
   );
+  const [best, ...rest] =
+    candidates.length > 0 ? candidates : [anyPath(graph, a, b) ?? []].flat();
   if (!best) return undefined;
   return {
     ...toPath(graph, best),

@@ -111,7 +111,7 @@ describe('Kinship (integration)', () => {
       ...fields('Ba'),
       birthOrder: 3,
     });
-    await post(`/people/${hai.person.id}/spouses`, fields('Rể'));
+    const re = await post(`/people/${hai.person.id}/spouses`, fields('Rể'));
     const cuong = await post(
       `/people/${hai.person.id}/children`,
       fields('Cường'),
@@ -121,6 +121,7 @@ describe('Kinship (integration)', () => {
       to: to.id,
       ca: ca.person.id,
       hai: hai.person.id,
+      re: re.person.id,
       ba: ba.person.id,
       cuong: cuong.person.id,
       an: an.person.id,
@@ -152,6 +153,25 @@ describe('Kinship (integration)', () => {
     expect(await kinship(f.cuong, f.ba)).toMatchObject({ term: 'cậu' });
     expect(await kinship(f.cuong, f.an)).toMatchObject({ term: 'anh họ' });
     expect(await kinship(f.an, f.hai)).toMatchObject({ term: 'cô' });
+  });
+
+  it('gives the path with null terms past one marriage', async () => {
+    const f = await family();
+    const mai = await post(`/people/${f.an}/spouses`, fields('Mai', 'female'));
+    // Rể's wife's nephew's wife: two marriages, no word for it.
+    expect(await kinship(f.re, mai.person.id)).toMatchObject({
+      term: null,
+      reciprocalTerm: null,
+      generationDelta: -1,
+      path: [
+        { personId: f.re, relation: 'self' },
+        { personId: f.hai, relation: 'spouse' },
+        { personId: f.to, relation: 'parent' },
+        { personId: f.ca, relation: 'child' },
+        { personId: f.an, relation: 'child' },
+        { personId: mai.person.id, relation: 'spouse' },
+      ],
+    });
   });
 
   it('ranks siblings by their recorded births when no birth order is given', async () => {
