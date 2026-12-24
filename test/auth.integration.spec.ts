@@ -762,4 +762,15 @@ describe('Authentication and roles (integration)', () => {
       .set(bearer(admin.accessToken))
       .expect(404);
   });
+
+  it('answers 503 for every address when resetting by email is not configured', async () => {
+    await signUp('an@example.com').expect(201);
+    for (const email of ['an@example.com', 'nobody@example.com']) {
+      await http().post('/auth/forgot-password').send({ email }).expect(503);
+    }
+    await http()
+      .post('/auth/reset-password')
+      .send({ token: 'x', password: 'another long one' })
+      .expect(503);
+  });
 });

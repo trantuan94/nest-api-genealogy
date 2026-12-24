@@ -4,9 +4,10 @@ import {
   PasswordHasher,
   TokenService,
 } from '@nestjs/authentication';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne, type SQL } from 'drizzle-orm';
 import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
+import { passwordClaim } from './password-claim.js';
 import { normalizeEmail, type User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { mayHoldSession, users } from '../users/users.table.js';
@@ -86,14 +87,17 @@ export class CredentialsService {
             tx,
           );
         }
-        return this.tokens.issue(proven.user.id, { method: 'password' });
+        return this.tokens.issue(proven.user.id, {
+          method: 'password',
+          claims: passwordClaim(current.user),
+        });
       }),
     );
   }
 
   /**
    * Replaces the password when `currentPassword` is right (false otherwise),
-   * and ends every refresh token of the account, both under the session lock.
+   * and ends every token of the account, under the session lock.
    * 409 when another change replaced the password since it was checked.
    */
   async changePassword(
@@ -109,17 +113,40 @@ export class CredentialsService {
     }
     const provenHash = found!.passwordHash;
     const passwordHash = await this.passwordHasher.hash(newPassword);
+    await this.replace(
+      userId,
+      passwordHash,
+      eq(users.passwordHash, provenHash),
+    );
+    return true;
+  }
+
+  /**
+   * Replaces a password whose owner proved the account by a reset link, and
+   * ends every token of it. 409 when the account was disabled meanwhile.
+   */
+  replacePassword(userId: string, passwordHash: string): Promise<void> {
+    return this.replace(userId, passwordHash, ne(users.status, 'disabled'));
+  }
+
+  /** `provided`: what must still hold of the account, else 409. */
+  private async replace(
+    userId: string,
+    passwordHash: string,
+    provided: SQL,
+  ): Promise<void> {
     await this.users.transaction((tx) =>
       withAmbientTransaction(tx, async () => {
         await advisoryXactLock(tx, sessionLockKey(userId));
         const [changed] = await this.users.update(
-          and(eq(users.id, userId), eq(users.passwordHash, provenHash))!,
-          { passwordHash },
+          and(eq(users.id, userId), provided)!,
+          // Refuses every access token issued before (`JwtAuth`).
+          { passwordHash, passwordChangedAt: new Date() },
           tx,
         );
         if (!changed) {
           throw new ConflictException(
-            'The password was changed meanwhile: sign in again',
+            'The account was changed meanwhile: sign in again',
           );
         }
         // On this transaction, under the lock: the revocation commits with the
@@ -129,6 +156,5 @@ export class CredentialsService {
         await this.tokens.revokeAll(userId);
       }),
     );
-    return true;
   }
 }

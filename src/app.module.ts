@@ -58,6 +58,9 @@ import { UsersModule } from './users/users.module.js';
           }),
           JWT_ISSUER: config.get('JWT_ISSUER', { infer: true }),
           JWT_AUDIENCE: config.get('JWT_AUDIENCE', { infer: true }),
+          MAIL_HOST: config.get('MAIL_HOST', { infer: true }),
+          MAIL_FROM: config.get('MAIL_FROM', { infer: true }),
+          PUBLIC_URL: config.get('PUBLIC_URL', { infer: true }),
         }),
     }),
     // Rate limits, between the two: a per-user limit reads the user.

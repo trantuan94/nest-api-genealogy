@@ -16,6 +16,7 @@ export const USER_COLUMNS = {
   role: users.role,
   status: users.status,
   remindersEnabled: users.remindersEnabled,
+  passwordChangedAt: users.passwordChangedAt,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 };

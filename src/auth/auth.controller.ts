@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -24,8 +25,13 @@ import {
   signInSchema,
   type SignUp,
   signUpSchema,
+  type ForgotPassword,
+  forgotPasswordSchema,
+  type ResetPassword,
+  resetPasswordSchema,
 } from './auth.schemas.js';
 import { CredentialsService } from './credentials.service.js';
+import { PasswordResets } from './password-resets.service.js';
 import { AllowPending } from './pending-account.guard.js';
 
 /** One answer for an unknown email, a wrong password and a disabled account. */
@@ -39,6 +45,7 @@ export class AuthController {
     private readonly credentials: CredentialsService,
     private readonly tokens: TokenService,
     private readonly people: PeopleService,
+    private readonly resets: PasswordResets,
   ) {}
 
   /**
@@ -101,6 +108,47 @@ export class AuthController {
   }
 
   /**
+   * Ask for a password reset link
+   *
+   * @remarks The link goes to the address by email, if it has an account that
+   * may sign in. The same answer for every address, whether or not one was
+   * sent; an account gets a few an hour at most. 503 when the service is not
+   * set up to send mail.
+   */
+  @Public()
+  @AuthThrottle()
+  @Post('forgot-password')
+  @HttpCode(202)
+  forgotPassword(
+    @Body({ schema: forgotPasswordSchema }) body: ForgotPassword,
+  ): void {
+    this.resets.request(body.email);
+  }
+
+  /**
+   * Set a new password with a reset link's token
+   *
+   * @remarks Signs every device out, access tokens included. 400
+   * `RESET_LINK_INVALID` for a token that is unknown, used or expired. The
+   * link itself opens a page that does the same.
+   */
+  @Public()
+  @AuthThrottle()
+  @Post('reset-password')
+  @HttpCode(204)
+  async resetPassword(
+    @Body({ schema: resetPasswordSchema }) body: ResetPassword,
+  ) {
+    if (!(await this.resets.reset(body.token, body.password))) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'This link is not valid: ask for a new one',
+        errorCode: 'RESET_LINK_INVALID',
+      });
+    }
+  }
+
+  /**
    * The signed-in account
    *
    * @remarks `status` says whether it awaits approval; `personId` is the
@@ -120,8 +168,8 @@ export class AuthController {
   /**
    * Change your password
    *
-   * @remarks Ends every refresh token of the account: other devices sign in
-   * again. 401 when the current password is wrong, 409 when another change
+   * @remarks Signs every device out, this one included, access tokens too:
+   * sign in again. 401 when the current password is wrong, 409 when another change
    * replaced it since.
    */
   @ApiBearerAuth()
