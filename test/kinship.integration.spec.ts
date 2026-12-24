@@ -175,6 +175,32 @@ describe('Kinship (integration)', () => {
     });
   });
 
+  it('ranks living same-year siblings by day for an editor, never for a member', async () => {
+    const to = await post('/people', { ...fields('Tổ'), generation: 1 });
+    const first = await post(`/people/${to.id}/children`, fields('Một'));
+    const second = await post(`/people/${to.id}/children`, fields('Hai'));
+    for (const [id, day] of [
+      [first.person.id, 20],
+      [second.person.id, 3],
+    ] as const) {
+      await http()
+        .post(`/people/${id}/events`)
+        .set(editor.auth)
+        .send({
+          kind: 'birth',
+          date: { calendar: 'solar', year: 1990, month: 5, day },
+        })
+        .expect(201);
+    }
+    expect(
+      await kinship(first.person.id, second.person.id, editor),
+    ).toMatchObject({ term: 'anh', ambiguous: false });
+    // A member sees the year alone, so the day must not decide the term.
+    expect(
+      await kinship(first.person.id, second.person.id, member),
+    ).toMatchObject({ ambiguous: true });
+  });
+
   it('neither ends at nor passes through a deleted person', async () => {
     const f = await family();
     await http().delete(`/people/${f.ca}`).set(admin.auth).expect(204);

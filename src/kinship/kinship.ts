@@ -138,20 +138,33 @@ const buildGraph = (tree: KinTree): Graph => {
 };
 
 /**
- * Every line ancestor of `id`, itself included, with every chain up to it:
- * one person may be reached through both parents, or by birth and by
- * adoption, and each is a different kinship.
+ * The chains kept per ancestor: the shortest, as many as a kinship answers
+ * paths. A tree folded on itself (cousins marrying, generation after
+ * generation) reaches one ancestor by exponentially many chains; kept
+ * whole, a crafted tree would hold a request for ever. A longer chain left
+ * out only ever costs an `otherPaths` entry.
+ */
+export const MAX_CHAINS_PER_ANCESTOR = 1 + MAX_OTHER_PATHS;
+
+/**
+ * Every line ancestor of `id`, itself included, with the shortest chains up
+ * to it (`MAX_CHAINS_PER_ANCESTOR`): one person may be reached through both
+ * parents, or by birth and by adoption, and each is a different kinship.
+ * Breadth first, so each ancestor is expanded at most that many times.
  */
 const ancestorsOf = (graph: Graph, id: string): Map<string, string[][]> => {
   const chains = new Map<string, string[][]>();
-  const walk = (chain: string[]) => {
+  const queue: string[][] = [[id]];
+  for (let next = 0; next < queue.length; next++) {
+    const chain = queue[next]!;
     const top = chain.at(-1)!;
-    chains.set(top, [...(chains.get(top) ?? []), chain]);
+    const found = chains.get(top) ?? [];
+    if (found.length === MAX_CHAINS_PER_ANCESTOR) continue;
+    chains.set(top, [...found, chain]);
     for (const { parentId } of graph.parents.get(top) ?? []) {
-      if (!chain.includes(parentId)) walk([...chain, parentId]);
+      if (!chain.includes(parentId)) queue.push([...chain, parentId]);
     }
-  };
-  walk([id]);
+  }
   return chains;
 };
 

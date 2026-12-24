@@ -3,6 +3,7 @@ import type { ChildRelation } from '../tree/unions.table.js';
 import {
   type KinBirth,
   type KinTree,
+  MAX_CHAINS_PER_ANCESTOR,
   compareBirths,
   kinshipBetween,
 } from './kinship.js';
@@ -483,6 +484,52 @@ describe('kinshipBetween', () => {
     const given = tree();
     given.people = given.people.filter((p) => p.id !== 'Cả');
     expect(between('An', 'Tổ', given)).toBeUndefined();
+  });
+});
+
+describe('a tree folded on itself', () => {
+  /**
+   * Forty generations of a brother and sister whose children marry each
+   * other: every person reaches the first couple by 2^n chains. Unbounded,
+   * the walk would never end.
+   */
+  const ladder = (generations: number): KinTree => {
+    const tree: KinTree = { people: [], unions: [], children: [] };
+    for (let g = 0; g <= generations; g++) {
+      tree.people.push(
+        { id: `m${g}`, gender: 'male', birth: null },
+        { id: `f${g}`, gender: 'female', birth: null },
+      );
+      tree.unions.push({
+        id: `u${g}`,
+        partnerAId: `m${g}`,
+        partnerBId: `f${g}`,
+        order: 1,
+      });
+      if (g > 0) {
+        for (const [childId, birthOrder] of [
+          [`m${g}`, 1],
+          [`f${g}`, 2],
+        ] as const) {
+          tree.children.push({
+            unionId: `u${g - 1}`,
+            childId,
+            relation: 'birth',
+            birthOrder,
+          });
+        }
+      }
+    }
+    return tree;
+  };
+
+  it('answers at once, with the shortest paths', () => {
+    const started = performance.now();
+    const found = kinshipBetween(ladder(40), 'm40', 'm38');
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(found).toMatchObject({ term: 'ông nội', generationDelta: 2 });
+    expect(found!.path).toHaveLength(3);
+    expect(found!.otherPaths.length).toBeLessThan(MAX_CHAINS_PER_ANCESTOR);
   });
 });
 

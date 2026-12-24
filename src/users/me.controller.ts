@@ -67,6 +67,6 @@ export class MeController {
     @Param('otherId', { schema: personIdSchema }) otherId: string,
   ) {
     const own = await this.people.getLinked(user.id);
-    return this.kinships.between(own.id, otherId);
+    return this.kinships.between(own.id, otherId, user);
   }
 }
