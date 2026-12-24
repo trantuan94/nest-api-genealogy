@@ -7,7 +7,7 @@ import {
   type EmailTokenStore,
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, lte } from 'drizzle-orm';
+import { and, eq, lte, sql } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
 import { advisoryXactLock } from '../database/pg-locks.js';
 import { emailTokens } from './email-tokens.table.js';
@@ -69,8 +69,9 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
 
   /**
    * Whether a token just saved is within the account's `max` live ones; one
-   * that is not is dropped. Under a lock, so concurrent requests cannot each
-   * see room, nor each make way for the other.
+   * that is not is dropped. A token for a password since replaced is dead, and
+   * must not keep the owner from a link that works. Under a lock, so concurrent
+   * requests cannot each see room, nor each make way for the other.
    */
   async keepWithin(
     max: number,
@@ -80,9 +81,17 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
   ): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       await advisoryXactLock(tx, `email-tokens:user:${userId}`);
+      const [saved] = await tx
+        .select({ fingerprint: emailTokens.fingerprint })
+        .from(emailTokens)
+        .where(eq(emailTokens.id, idOf(token)));
       const live = await tx.$count(
         emailTokens,
-        and(eq(emailTokens.userId, userId), eq(emailTokens.purpose, purpose)),
+        and(
+          eq(emailTokens.userId, userId),
+          eq(emailTokens.purpose, purpose),
+          sql`${emailTokens.fingerprint} is not distinct from ${saved?.fingerprint ?? null}`,
+        ),
       );
       if (live <= max) return true;
       await tx.delete(emailTokens).where(eq(emailTokens.id, idOf(token)));

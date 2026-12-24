@@ -161,9 +161,9 @@ export const envVariables = z.object({
   JWT_AUDIENCE: z.string().min(1).optional(),
 
   /**
-   * The SMTP server giỗ reminders go out through. Unset: no mail is sent
-   * (`LogMailTransport` logs it instead) and reminders stay off; the
-   * application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
+   * The SMTP server every mail goes out through. Unset: no mail is sent
+   * (`LogMailTransport` logs it instead), giỗ reminders and password resets
+   * stay off, and the application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
    * else upgrades with STARTTLS, required.
    */
   MAIL_HOST: blankable(z.string()),

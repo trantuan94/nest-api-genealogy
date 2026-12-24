@@ -85,7 +85,7 @@ Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:i
 
 - **`PasswordResets`** is the handler behind the package's `PasswordResetService`, which owns the links: single use, 1 h, dead once the password or address changes. Tokens are in `app.email_tokens` (`DrizzleEmailTokenStore`, held to the package's contract suite). `NoSessionStore` exists only because the package wants a session store before it resets a password.
 - **On only when `MAIL_HOST`, `MAIL_FROM` and a `PUBLIC_URL` that is https (or `localhost`) are set** (`password-reset-options.ts`): else a warning at boot and 503 for every address.
-- An `active` or `pending` account, never a disabled one. At most `MAX_RESET_MAILS` (3) live links an account, whoever asks: past that nothing is sent and the answer is unchanged.
+- An `active` or `pending` account, never a disabled one. At most `MAX_RESET_MAILS` (3) live links an account, whoever asks (`keepWithin`; one for a password since replaced is dead and not counted): past that nothing is sent and the answer is unchanged.
 - The mail names nobody: a display name is whatever a stranger registered the address with.
 - A failed mail is logged through `mailFailureOf` (`src/mail/mail-error.ts`), which removes the address and the token. The access log carries no query string.
 - Tests: `test/password-reset.integration.spec.ts`, which sets `MAIL_HOST` before importing `AppModule`; every other spec runs with the feature off.

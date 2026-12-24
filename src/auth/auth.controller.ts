@@ -10,7 +10,12 @@ import {
 } from '@nestjs/common';
 import { CurrentUser, Public, TokenService } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AuthThrottle } from '../throttling/throttles.js';
 import { PeopleService } from '../people/people.service.js';
 import { toUserResponse } from '../users/user-response.js';
@@ -36,6 +41,8 @@ import { AllowPending } from './pending-account.guard.js';
 
 /** One answer for an unknown email, a wrong password and a disabled account. */
 const INVALID_CREDENTIALS = 'Invalid email or password';
+
+const RESET_OFF = 'The service is not set up to send mail';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -116,6 +123,8 @@ export class AuthController {
    * set up to send mail.
    */
   @Public()
+  @ApiBadRequestResponse({ description: 'The body is not valid' })
+  @ApiServiceUnavailableResponse({ description: RESET_OFF })
   @AuthThrottle()
   @Post('forgot-password')
   @HttpCode(202)
@@ -130,9 +139,15 @@ export class AuthController {
    *
    * @remarks Signs every device out, access tokens included. 400
    * `RESET_LINK_INVALID` for a token that is unknown, used or expired. The
-   * link itself opens a page that does the same.
+   * link itself opens a page that does the same. 503 when the service is not
+   * set up to send mail.
    */
   @Public()
+  @ApiBadRequestResponse({
+    description:
+      '`RESET_LINK_INVALID`: the link is unknown, used or expired; or the body is not valid',
+  })
+  @ApiServiceUnavailableResponse({ description: RESET_OFF })
   @AuthThrottle()
   @Post('reset-password')
   @HttpCode(204)

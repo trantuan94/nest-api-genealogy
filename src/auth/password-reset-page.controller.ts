@@ -21,15 +21,19 @@ import {
   resetDonePage,
   resetFormPage,
   resetLinkDeadPage,
+  resetOffPage,
 } from './password-reset-pages.js';
 import { RESET_PAGE_PATH } from './password-reset-options.js';
 import { PasswordResets } from './password-resets.service.js';
+
+const { token: tokenSchema, password: passwordSchema } =
+  resetPasswordSchema.shape;
 
 /**
  * The page a reset link opens: no sign-in, the token is the credential. GET
  * shows the form and spends nothing (a mail scanner follows links); POST sets
  * the password. A password refused by the rules shows the form again with the
- * link still good. Read unvalidated, so whatever is wrong answers a page.
+ * link still good. Read unvalidated, so whatever is sent answers a page.
  * HTML for a person, out of the OpenAPI document; a client of its own posts
  * to `POST /auth/reset-password`.
  */
@@ -46,7 +50,12 @@ export class PasswordResetPageController {
     @Query('token') token: unknown,
     @Res({ passthrough: true }) res: Response,
   ): string {
-    if (typeof token === 'string' && token !== '') return resetFormPage(token);
+    if (!this.resets.isOn) {
+      res.status(503);
+      return resetOffPage();
+    }
+    const link = tokenSchema.safeParse(token);
+    if (link.success) return resetFormPage(link.data);
     res.status(400);
     return resetLinkDeadPage();
   }
@@ -59,22 +68,28 @@ export class PasswordResetPageController {
     @Body() body: Record<string, unknown> | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<string> {
-    const { token, password, confirmation } = body ?? {};
-    if (typeof token !== 'string' || token === '') {
+    if (!this.resets.isOn) {
+      res.status(503);
+      return resetOffPage();
+    }
+    const link = tokenSchema.safeParse(body?.token);
+    if (!link.success) {
       res.status(400);
       return resetLinkDeadPage();
     }
-    const parsed = resetPasswordSchema.safeParse({ token, password });
-    const problem = !parsed.success
-      ? `Mật khẩu phải có từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự.`
-      : password !== confirmation
-        ? 'Hai lần nhập mật khẩu không khớp.'
-        : undefined;
-    if (problem) {
+    const password = passwordSchema.safeParse(body?.password);
+    if (!password.success) {
       res.status(400);
-      return resetFormPage(token, problem);
+      return resetFormPage(
+        link.data,
+        `Mật khẩu phải có từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự.`,
+      );
     }
-    if (await this.resets.reset(token, password as string)) {
+    if (password.data !== body?.confirmation) {
+      res.status(400);
+      return resetFormPage(link.data, 'Hai lần nhập mật khẩu không khớp.');
+    }
+    if (await this.resets.reset(link.data, password.data)) {
       return resetDonePage();
     }
     res.status(400);

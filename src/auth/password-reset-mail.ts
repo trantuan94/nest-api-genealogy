@@ -1,4 +1,5 @@
 import { html } from '@nestjs/mail';
+import { RESET_LINK_HOURS } from './password-reset-options.js';
 
 /**
  * The mail that carries a reset link. It names nobody: anyone can register
@@ -14,8 +15,8 @@ export const passwordResetMail = (url: string) => ({
         <p>Có người vừa yêu cầu đặt lại mật khẩu cho tài khoản Gia phả này.</p>
         <p><a href="${url}">Đặt mật khẩu mới</a></p>
         <p>
-          Liên kết dùng được một lần, trong 1 giờ. Nếu không phải bạn yêu cầu,
-          hãy bỏ qua thư này: mật khẩu của bạn không thay đổi.
+          Liên kết dùng được một lần, trong ${RESET_LINK_HOURS} giờ. Nếu không
+          phải bạn yêu cầu, hãy bỏ qua thư này: mật khẩu của bạn không thay đổi.
         </p>
       </body>
     </html> `,
@@ -23,6 +24,6 @@ export const passwordResetMail = (url: string) => ({
     'Chào bạn,',
     'Có người vừa yêu cầu đặt lại mật khẩu cho tài khoản Gia phả này.',
     `Đặt mật khẩu mới: ${url}`,
-    'Liên kết dùng được một lần, trong 1 giờ. Nếu không phải bạn yêu cầu, hãy bỏ qua thư này: mật khẩu của bạn không thay đổi.',
+    `Liên kết dùng được một lần, trong ${RESET_LINK_HOURS} giờ. Nếu không phải bạn yêu cầu, hãy bỏ qua thư này: mật khẩu của bạn không thay đổi.`,
   ].join('\n\n'),
 });

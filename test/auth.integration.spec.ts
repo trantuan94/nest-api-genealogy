@@ -772,5 +772,16 @@ describe('Authentication and roles (integration)', () => {
       .post('/auth/reset-password')
       .send({ token: 'x', password: 'another long one' })
       .expect(503);
+    const pages = [
+      await http().get('/reset-password?token=x').expect(503),
+      await http()
+        .post('/reset-password')
+        .type('form')
+        .send({ token: 'x' })
+        .expect(503),
+    ];
+    for (const { text } of pages) {
+      expect(text).toContain('Chưa đặt lại được mật khẩu');
+    }
   });
 });

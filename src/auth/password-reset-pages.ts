@@ -32,3 +32,9 @@ export const resetLinkDeadPage = (): string =>
     'Liên kết không dùng được',
     '<p>Liên kết này không đúng, đã dùng rồi hoặc đã hết hạn. Hãy yêu cầu một liên kết mới.</p>',
   );
+
+export const resetOffPage = (): string =>
+  page(
+    'Chưa đặt lại được mật khẩu',
+    '<p>Dịch vụ hiện chưa đặt lại được mật khẩu qua email. Hãy liên hệ người quản trị.</p>',
+  );

@@ -3,7 +3,7 @@ import type { Env } from '../config/env.js';
 import {
   type PasswordResetEnv,
   passwordResetUrl,
-  RESET_LINK_TTL,
+  RESET_LINK_HOURS,
 } from './password-reset-options.js';
 
 export type AuthenticationEnv = Pick<
@@ -40,7 +40,7 @@ export const authenticationOptionsFor = (
       absoluteTtl: env.JWT_REFRESH_ABSOLUTE_TTL,
     },
     ...(resetUrl
-      ? { passwordReset: { url: resetUrl, ttl: RESET_LINK_TTL } }
+      ? { passwordReset: { url: resetUrl, ttl: `${RESET_LINK_HOURS}h` } }
       : {}),
   };
 };

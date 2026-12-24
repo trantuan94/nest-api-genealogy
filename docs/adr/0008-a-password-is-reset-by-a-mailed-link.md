@@ -12,7 +12,7 @@ An account that forgot its password asks for a link by email, and sets a new one
 
 ## Consequences
 
-- Asking answers the same for every address, at once. An account gets at most three links an hour from whoever asks; past that nothing is sent, and the answer does not say so.
+- Asking answers the same for every address, at once. An account has at most three working links at a time, each for an hour, whoever asks; past that nothing is sent, and the answer does not say so. Links a new password has killed do not count, so nobody can use them up against the owner; the price is that a password change makes room for three more mails.
 - The mail does not greet by name. Anyone may register a stranger's address under a name of their choosing, and would have it delivered to them.
 - A reset and an ordinary password change at the very same moment: the last write wins. The package checks the link against the old password before it hands over the new one, and does not say which password it checked. Both were made by someone who proved the account.
 - An account whose owner has lost the mailbox cannot be reset this way.

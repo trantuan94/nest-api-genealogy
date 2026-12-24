@@ -14,6 +14,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { Database } from '../src/database/database.js';
+import { CredentialsService } from '../src/auth/credentials.service.js';
 import { MAX_RESET_MAILS } from '../src/auth/password-resets.service.js';
 
 /**
@@ -222,6 +223,34 @@ describe('Password reset (integration)', () => {
     await reset(tokenOf(mailbox.mails[0]!.link('/reset-password'))).expect(204);
   });
 
+  it('counts no link a new password has killed', async () => {
+    for (let asked = 0; asked < MAX_RESET_MAILS; asked++) await link();
+    const { accessToken } = await tokensOf(OLD);
+    await http()
+      .patch('/auth/me/password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ currentPassword: OLD, newPassword: 'changed in between' })
+      .expect(204);
+
+    await reset(tokenOf(await link())).expect(204);
+    await signIn(NEW).expect(200);
+  });
+
+  it('refuses the link of an account disabled while it is being reset', async () => {
+    const credentials = app.get(CredentialsService);
+    const replace = credentials.replacePassword.bind(credentials);
+    vi.spyOn(credentials, 'replacePassword').mockImplementation(
+      async (...args) => {
+        await setStatus('disabled');
+        return replace(...args);
+      },
+    );
+    const { body } = await reset(tokenOf(await link())).expect(400);
+    expect(body).toMatchObject({ errorCode: 'RESET_LINK_INVALID' });
+    await setStatus('active');
+    await signIn(OLD).expect(200);
+  });
+
   it('counts no mail that failed, and logs neither address nor token', async () => {
     const error = vi
       .spyOn(Logger.prototype, 'error')
@@ -293,6 +322,9 @@ describe('Password reset (integration)', () => {
         'Liên kết không dùng được',
       );
       await post({}).expect(400);
+      // Not a password problem: no link is this long.
+      const long = await post({ ...body, token: 'x'.repeat(513) }).expect(400);
+      expect(long.text).toContain('Liên kết không dùng được');
       await signIn(NEW).expect(200);
     });
   });

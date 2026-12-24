@@ -1,3 +1,4 @@
+import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 
 export type PasswordResetEnv = Pick<
@@ -5,11 +6,20 @@ export type PasswordResetEnv = Pick<
   'MAIL_HOST' | 'MAIL_FROM' | 'PUBLIC_URL'
 >;
 
+/** Read in one place: the module option and its handler must agree. */
+export const passwordResetEnvOf = (
+  config: ConfigService<Env, true>,
+): PasswordResetEnv => ({
+  MAIL_HOST: config.get('MAIL_HOST', { infer: true }),
+  MAIL_FROM: config.get('MAIL_FROM', { infer: true }),
+  PUBLIC_URL: config.get('PUBLIC_URL', { infer: true }),
+});
+
 /** The page a reset link opens (`PasswordResetPageController`). */
 export const RESET_PAGE_PATH = 'reset-password';
 
 /** How long a link works. */
-export const RESET_LINK_TTL = '1h';
+export const RESET_LINK_HOURS = 1;
 
 /** https, or this machine: over plain http, whoever reads the link has the account. */
 const isPrivate = (url: string): boolean => {

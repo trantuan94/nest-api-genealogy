@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   type OnApplicationBootstrap,
@@ -23,6 +24,7 @@ import { passwordResetMail } from './password-reset-mail.js';
 import {
   passwordResetProblems,
   passwordResetUrl,
+  passwordResetEnvOf,
 } from './password-reset-options.js';
 
 /**
@@ -57,11 +59,7 @@ export class PasswordResets
     registry: AuthenticationRegistry,
     config: ConfigService<Env, true>,
   ) {
-    const env = {
-      MAIL_HOST: config.get('MAIL_HOST', { infer: true }),
-      MAIL_FROM: config.get('MAIL_FROM', { infer: true }),
-      PUBLIC_URL: config.get('PUBLIC_URL', { infer: true }),
-    };
+    const env = passwordResetEnvOf(config);
     this.problems = passwordResetProblems(env);
     // The module takes the option and the handler together, or neither.
     if (passwordResetUrl(env)) {
@@ -70,7 +68,7 @@ export class PasswordResets
   }
 
   onApplicationBootstrap(): void {
-    if (this.problems.length > 0) {
+    if (!this.isOn) {
       this.logger.warn(
         { problems: this.problems },
         'Resetting a password by email is off',
@@ -87,11 +85,21 @@ export class PasswordResets
   /** Whether the link was good and the password is now `password`. */
   async reset(token: string, password: string): Promise<boolean> {
     this.assertOn();
-    return (await this.resets.reset(token, password)) !== null;
+    try {
+      return (await this.resets.reset(token, password)) !== null;
+    } catch (error) {
+      // Disabled since the link was checked: as if it had been before.
+      if (error instanceof ConflictException) return false;
+      throw error;
+    }
+  }
+
+  get isOn(): boolean {
+    return this.problems.length === 0;
   }
 
   private assertOn(): void {
-    if (this.problems.length > 0) {
+    if (!this.isOn) {
       throw new ServiceUnavailableException(
         'Resetting a password by email is not configured',
       );
@@ -109,7 +117,7 @@ export class PasswordResets
     };
   }
 
-  /** Never throws: the package would log the error, address and all. */
+  /** A mail that fails is logged here: the package would log its address and link. */
   async send({ userId, email, url }: PasswordResetLink): Promise<void> {
     const token = new URL(url).searchParams.get('token')!;
     const kept = await this.tokens.keepWithin(
