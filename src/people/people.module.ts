@@ -52,6 +52,6 @@ import { KinshipService } from '../kinship/kinship.service.js';
     KinshipRepository,
     KinshipService,
   ],
-  exports: [PeopleService, PersonPolicy, KinshipService],
+  exports: [PeopleService, PersonPolicy, KinshipService, AnniversariesService],
 })
 export class PeopleModule {}

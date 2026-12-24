@@ -1,3 +1,4 @@
+import { validateCronExpression } from 'cron';
 import { z } from 'zod';
 
 /** A lifetime as `@nestjs/authentication` reads it: `500ms`, `30s`, `15m`, `12h`, `30d`, `2w`. */
@@ -174,7 +175,7 @@ export const envVariables = z.object({
   MAIL_FROM: blankable(z.string()),
   /**
    * Where this API is reached from outside (`https://giapha.example.com`), to
-   * build the links a mail carries. Unset: reminders stay off.
+   * build the links a mail carries. Unset, or not https: reminders stay off.
    */
   PUBLIC_URL: blankable(
     z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
@@ -185,6 +186,19 @@ export const envVariables = z.object({
    * breaks the links already sent. Unset: reminders stay off.
    */
   REMINDERS_SECRET: blankable(signingKey('REMINDERS_SECRET')),
+  /** `false` turns giỗ reminders off even when all they need is configured. */
+  REMINDERS_ENABLED: z.stringbool().default(true),
+  /** When reminders go out, Vietnam time: a cron expression, by default 7:00. */
+  REMINDERS_CRON: z
+    .string()
+    .refine((value) => validateCronExpression(value).valid, {
+      message: 'a cron expression such as 0 7 * * *',
+    })
+    .default('0 7 * * *'),
+  /** A giỗ is reminded of from this many days before it. */
+  REMINDERS_DAYS_AHEAD: z.coerce.number().int().min(1).max(60).default(7),
+  /** How many generations below the deceased are still reminded. */
+  REMINDERS_MAX_GENERATIONS: z.coerce.number().int().min(1).max(200).default(5),
 });
 
 /**

@@ -9,7 +9,7 @@ import type { User } from './user.js';
 import { users } from './users.table.js';
 
 /** Every column but `password_hash`: what a query of this repository returns. */
-const USER_COLUMNS = {
+export const USER_COLUMNS = {
   id: users.id,
   email: users.email,
   displayName: users.displayName,

@@ -95,30 +95,35 @@ export const MAX_OTHER_PATHS = 3;
 /** A term and its alternatives: more than one is a combined form. */
 type Term = string[];
 
-interface Graph {
+/** The live people of a tree, by their links. */
+export interface Graph {
   person: Map<string, KinPerson>;
   union: Map<string, KinUnion>;
   /** Each child's line parents (birth or adoption) and the row they come by. */
   parents: Map<string, { parentId: string; row: KinChild }[]>;
+  /** `parents`, the other way round. */
+  children: Map<string, string[]>;
   spouses: Map<string, string[]>;
 }
 
-const buildGraph = (tree: KinTree): Graph => {
+/**
+ * The one reading of a tree's rows, which giỗ reminders share. A union with
+ * a deleted partner still ties its children to the other, whichever of the
+ * two was deleted.
+ */
+export const buildGraph = (tree: KinTree): Graph => {
   const person = new Map(tree.people.map((p) => [p.id, p]));
-  const union = new Map<string, KinUnion>();
-  for (const u of tree.unions) {
-    if (!person.has(u.partnerAId)) continue;
-    const partnerBId =
-      u.partnerBId && person.has(u.partnerBId) ? u.partnerBId : null;
-    union.set(u.id, { ...u, partnerBId });
-  }
+  const union = new Map(tree.unions.map((u) => [u.id, u]));
+  const livePartners = (u: KinUnion) =>
+    [u.partnerAId, u.partnerBId].filter(
+      (id): id is string => id !== null && person.has(id),
+    );
   const parents = new Map<string, { parentId: string; row: KinChild }[]>();
   for (const row of tree.children) {
     const u = union.get(row.unionId);
     if (!u || !person.has(row.childId)) continue;
     if (!LINE_RELATIONS.includes(row.relation)) continue;
-    for (const parentId of [u.partnerAId, u.partnerBId]) {
-      if (!parentId) continue;
+    for (const parentId of livePartners(u)) {
       parents.set(row.childId, [
         ...(parents.get(row.childId) ?? []),
         { parentId, row },
@@ -134,19 +139,20 @@ const buildGraph = (tree: KinTree): Graph => {
         a.parentId.localeCompare(b.parentId),
     );
   }
+  const children = new Map<string, string[]>();
+  for (const [child, list] of parents) {
+    for (const { parentId } of list) {
+      children.set(parentId, [...(children.get(parentId) ?? []), child]);
+    }
+  }
   const spouses = new Map<string, string[]>();
   for (const u of union.values()) {
-    if (!u.partnerBId) continue;
-    spouses.set(u.partnerAId, [
-      ...(spouses.get(u.partnerAId) ?? []),
-      u.partnerBId,
-    ]);
-    spouses.set(u.partnerBId, [
-      ...(spouses.get(u.partnerBId) ?? []),
-      u.partnerAId,
-    ]);
+    const [a, b] = livePartners(u);
+    if (!a || !b) continue;
+    spouses.set(a, [...(spouses.get(a) ?? []), b]);
+    spouses.set(b, [...(spouses.get(b) ?? []), a]);
   }
-  return { person, union, parents, spouses };
+  return { person, union, parents, children, spouses };
 };
 
 /**
@@ -680,19 +686,13 @@ const candidatesOf = (graph: Graph, a: string, b: string): Candidate[] => {
  * path alone. Breadth first, so linear in the tree.
  */
 const anyPath = (graph: Graph, a: string, b: string): Candidate | undefined => {
-  const children = new Map<string, string[]>();
-  for (const [child, list] of graph.parents) {
-    for (const { parentId } of list) {
-      children.set(parentId, [...(children.get(parentId) ?? []), child]);
-    }
-  }
   const cameFrom = new Map<string, string | null>([[a, null]]);
   const queue = [a];
   for (let next = 0; next < queue.length && !cameFrom.has(b); next++) {
     const id = queue[next]!;
     const neighbours = [
       ...(graph.parents.get(id) ?? []).map((each) => each.parentId),
-      ...(children.get(id) ?? []),
+      ...(graph.children.get(id) ?? []),
       ...(graph.spouses.get(id) ?? []),
     ];
     for (const other of neighbours) {

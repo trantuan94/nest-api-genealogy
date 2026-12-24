@@ -25,6 +25,8 @@ export default defineConfig({
       JWT_SECRET: 'integration-only-secret-of-at-least-32-bytes',
       // And for the unsubscribe links of giỗ reminders.
       REMINDERS_SECRET: 'integration-only-reminders-secret-32-bytes',
+      MAIL_FROM: 'Gia phả <giapha@example.com>',
+      PUBLIC_URL: 'https://giapha.example',
       ...fileEnv,
       ...definedOnly(process.env),
     },

@@ -3,8 +3,8 @@ import { PeopleService } from '../people/people.service.js';
 import { PersonPolicy } from '../people/person.policy.js';
 import type { User } from '../users/user.js';
 import { withoutDayParts } from '../events/event-date.js';
-import { type Kinship, kinshipBetween } from './kinship.js';
-import { KinshipRepository } from './kinship.repository.js';
+import { type Kinship, kinshipBetween, type KinTree } from './kinship.js';
+import { KinshipRepository, type LiveTree } from './kinship.repository.js';
 
 /**
  * What two people of the tree call each other (`kinshipBetween`), over the
@@ -28,11 +28,16 @@ export class KinshipService {
       throw new BadRequestException('A person has no kinship with themself');
     }
     await Promise.all([this.people.get(a), this.people.get(b)]);
-    return kinshipBetween(await this.load(reader), a, b);
+    return kinshipBetween(this.seenBy(reader, await this.loadTree()), a, b);
   }
 
-  private async load(reader: User) {
-    const tree = await this.trees.loadLiveTree();
+  /** The live tree, to read once for many readers: each gets `seenBy`. */
+  loadTree(): Promise<LiveTree> {
+    return this.trees.loadLiveTree();
+  }
+
+  /** The tree with only what `reader` may see of each birth. */
+  seenBy(reader: User, tree: LiveTree): KinTree {
     return {
       ...tree,
       people: tree.people.map(({ isLiving, ...person }) => ({

@@ -54,6 +54,10 @@ _Avoid_: timestamp, converted date
 **Giỗ** (_death anniversary_):
 The day a Person's death is remembered each year: the lunar day they died, in the regular month even if they died in a leap one, on the 29th when the month has no 30th. Only a death known to the day has one.
 
+**Giỗ reminder** (_nhắc giỗ_):
+A mail telling an Account of the Giỗ coming in the next days, each named by its Kinship term. Sent only to an Account that asked for it, as the living Person it is linked to, and only of the Giỗ of those they would be expected to honour: their spouse, their ancestors by birth or adoption within a set number of Generations, and their spouse's. Each Giỗ is reminded of once.
+_Avoid_: notification, alert
+
 **Kinship term** (_xưng hô_):
 What one Person calls another, by the Northern convention: bố, ông nội, bác, chú, cô, cậu, dì, anh họ, con dâu, thông gia… Named only up to four Generations above either Person, for blood kin, and through one marriage; past that the two are still related, without a word for it. An adoption counts as birth; a step relation has its direct terms only.
 _Avoid_: relationship, title
