@@ -20,6 +20,7 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:migrate:prod": "node dist/migrate.js",
+    "password:reset": "node dist/password-reset.js",
     "lint": "oxlint --type-aware src/ test/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -6,9 +6,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-import { authenticationOptionsFor } from './auth/authentication-options.js';
+import {
+  authenticationEnvOf,
+  authenticationOptionsFor,
+} from './auth/authentication-options.js';
 import { AuthModule } from './auth/auth.module.js';
-import { passwordResetEnvOf } from './auth/password-reset-options.js';
 import { cacheOptionsFor } from './cache/cache-options.js';
 import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -50,17 +52,7 @@ import { UsersModule } from './users/users.module.js';
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) =>
-        authenticationOptionsFor({
-          JWT_SECRET: config.get('JWT_SECRET', { infer: true }),
-          JWT_ACCESS_TTL: config.get('JWT_ACCESS_TTL', { infer: true }),
-          JWT_REFRESH_TTL: config.get('JWT_REFRESH_TTL', { infer: true }),
-          JWT_REFRESH_ABSOLUTE_TTL: config.get('JWT_REFRESH_ABSOLUTE_TTL', {
-            infer: true,
-          }),
-          JWT_ISSUER: config.get('JWT_ISSUER', { infer: true }),
-          JWT_AUDIENCE: config.get('JWT_AUDIENCE', { infer: true }),
-          ...passwordResetEnvOf(config),
-        }),
+        authenticationOptionsFor(authenticationEnvOf(config)),
     }),
     // Rate limits, between the two: a per-user limit reads the user.
     ThrottlingModule,

@@ -92,7 +92,7 @@ An editor or admin admitting a Pending account, with the Role it starts with. It
 The Account that is a given Person, and that Person: at most one each way, set by an editor or on Approval. Only a living Person is linked; one who dies stays linked, and a Deleted person is not. Linking and unlinking are changes to the Person, in its history.
 
 **Password reset**:
-Setting a new password without the old one, by a link mailed to the Account's address. It signs the Account out everywhere, and approves nothing: a Pending account stays pending.
+Setting a new password without the old one, by a link mailed to the Account's address. It signs the Account out everywhere, and approves nothing: a Pending account stays pending. Whoever runs the server can set one too, for an owner who has lost the mailbox.
 
 **Own person**:
 The Person an Account is linked to, as that Account sees it: it may change its Whereabouts, hometown and bio without an editor, and nothing else of it.

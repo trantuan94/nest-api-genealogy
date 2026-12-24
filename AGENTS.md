@@ -88,6 +88,8 @@ Tests: `npm test` (unit) excludes `*.integration.spec.ts`, which `npm run test:i
 - An `active` or `pending` account, never a disabled one. At most `MAX_RESET_MAILS` (3) live links an account, whoever asks (`keepWithin`; one for a password since replaced is dead and not counted, but no more than `MAX_RESET_MAILS_IN_ALL`, 6, with those): past that nothing is sent and the answer is unchanged.
 - The mail names nobody: a display name is whatever a stranger registered the address with.
 - A failed mail is logged through `mailFailureOf` (`src/mail/mail-error.ts`), which removes the address and the token. The access log carries no query string.
+- **Every password change tells the account by mail** (`PasswordNotices`, from `CredentialsService` once the change is committed): in the background, so a mail that fails is logged and undoes nothing; no link and no name in it. Not for an ordinary change of a `pending` account, whose address may be a stranger's. Needs `MAIL_HOST` and `MAIL_FROM` only.
+- **`npm run password:reset -- <email>`** (after a build; `src/password-reset.ts`, `PasswordCommandModule`): sets a password from the server's terminal, for an owner who cannot get a link. It asks for it unshown, never as an argument, does what a link does, and refuses a disabled account. The module is its own small graph: no HTTP, no Redis, no reminder job.
 - Tests: `test/password-reset.integration.spec.ts`, which sets `MAIL_HOST` before importing `AppModule`; every other spec runs with the feature off.
 
 ## People and revisions

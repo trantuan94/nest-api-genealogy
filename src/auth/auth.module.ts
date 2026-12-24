@@ -7,6 +7,7 @@ import { DrizzleEmailTokenStore } from './email-token.store.js';
 import { JwtAuth } from './jwt-auth.provider.js';
 import { NoSessionStore } from './no-session.store.js';
 import { PasswordResetPageController } from './password-reset-page.controller.js';
+import { PasswordNotices } from './password-notices.service.js';
 import { PasswordResets } from './password-resets.service.js';
 import { DrizzleRefreshTokenStore } from './refresh-token.store.js';
 import { TokenTheftLog } from './token-theft-log.js';
@@ -20,6 +21,7 @@ import { TokenTheftLog } from './token-theft-log.js';
     DrizzleRefreshTokenStore,
     DrizzleEmailTokenStore,
     NoSessionStore,
+    PasswordNotices,
     PasswordResets,
     TokenTheftLog,
   ],

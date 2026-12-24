@@ -6,7 +6,7 @@ import {
   MailTimeoutError,
   MailTransport,
 } from '@nestjs/mail';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { createClient } from '@redis/client';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -14,6 +14,10 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { Database } from '../src/database/database.js';
+import {
+  PasswordCommand,
+  PasswordCommandModule,
+} from '../src/auth/password-command.js';
 import { CredentialsService } from '../src/auth/credentials.service.js';
 import {
   MAX_RESET_MAILS,
@@ -104,16 +108,30 @@ describe('Password reset (integration)', () => {
   const ask = (email = EMAIL) =>
     http().post('/auth/forgot-password').send({ email }).expect(202);
 
+  const about = (subject: string) =>
+    mailbox.mails.filter((mail) => mail.subject.startsWith(subject));
+  const linkMails = () => about('Đặt lại mật khẩu');
+  const notices = () => about('Mật khẩu Gia phả');
+
+  const change = async (from: string, to: string) => {
+    const { accessToken } = await tokensOf(from);
+    await http()
+      .patch('/auth/me/password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ currentPassword: from, newPassword: to })
+      .expect(204);
+  };
+
   const settled = async (mails: number) => {
-    await vi.waitFor(() => expect(mailbox.mails).toHaveLength(mails));
+    await vi.waitFor(() => expect(linkMails()).toHaveLength(mails));
   };
 
   /** Asks, and answers the link that was mailed. */
   const link = async () => {
-    const before = mailbox.mails.length;
+    const before = linkMails().length;
     await ask();
     await settled(before + 1);
-    return mailbox.mails.at(-1)!.link('/reset-password');
+    return linkMails().at(-1)!.link('/reset-password');
   };
   const tokenOf = (url: URL) => url.searchParams.get('token')!;
 
@@ -133,7 +151,7 @@ describe('Password reset (integration)', () => {
   it('mails a link that sets a new password, once', async () => {
     const url = await link();
     expect(url.origin).toBe('https://giapha.example');
-    expect(mailbox.mails[0]!.to[0]!.address).toBe(EMAIL);
+    expect(linkMails()[0]!.to[0]!.address).toBe(EMAIL);
 
     await reset(tokenOf(url)).expect(204);
     await signIn(OLD).expect(401);
@@ -182,7 +200,7 @@ describe('Password reset (integration)', () => {
     await setStatus('disabled');
     const disabled = await ask();
     await quiet();
-    expect(mailbox.mails).toHaveLength(1);
+    expect(linkMails()).toHaveLength(1);
     expect([unknown.body, disabled.body]).toEqual([known.body, known.body]);
   });
 
@@ -220,10 +238,10 @@ describe('Password reset (integration)', () => {
     await quiet();
     await ask();
     await quiet();
-    expect(mailbox.mails).toHaveLength(MAX_RESET_MAILS);
+    expect(linkMails()).toHaveLength(MAX_RESET_MAILS);
     expect(await liveTokens()).toBe(MAX_RESET_MAILS);
     // Those that went out all work.
-    await reset(tokenOf(mailbox.mails[0]!.link('/reset-password'))).expect(204);
+    await reset(tokenOf(linkMails()[0]!.link('/reset-password'))).expect(204);
   });
 
   it('stops the mails to an account whose password keeps changing', async () => {
@@ -242,7 +260,7 @@ describe('Password reset (integration)', () => {
         })
         .expect(204);
     }
-    expect(mailbox.mails).toHaveLength(MAX_RESET_MAILS_IN_ALL);
+    expect(linkMails()).toHaveLength(MAX_RESET_MAILS_IN_ALL);
   });
 
   it('counts no link a new password has killed', async () => {
@@ -302,6 +320,108 @@ describe('Password reset (integration)', () => {
     await quiet();
     expect(send).toHaveBeenCalledOnce();
     expect(await liveTokens()).toBe(1);
+  });
+
+  describe('the notice that the password changed', () => {
+    it('goes to the account after a reset and an ordinary change, with no link', async () => {
+      await reset(tokenOf(await link())).expect(204);
+      await vi.waitFor(() => expect(notices()).toHaveLength(1));
+      await change(NEW, OLD);
+      await vi.waitFor(() => expect(notices()).toHaveLength(2));
+      for (const mail of notices()) {
+        expect(mail.to[0]!.address).toBe(EMAIL);
+        expect(`${mail.html}${mail.text}`).not.toMatch(/https?:|<a /);
+      }
+    });
+
+    it('is not sent for a change that did not happen', async () => {
+      const { accessToken } = await tokensOf(OLD);
+      await http()
+        .patch('/auth/me/password')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ currentPassword: 'not the password', newPassword: NEW })
+        .expect(401);
+      await quiet();
+      expect(notices()).toHaveLength(0);
+    });
+
+    it('spares the address of a pending account, unless a link proved it', async () => {
+      await setStatus('pending');
+      await change(OLD, 'changed in between');
+      await quiet();
+      expect(notices()).toHaveLength(0);
+
+      await reset(tokenOf(await link())).expect(204);
+      await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    });
+
+    it('undoes nothing when it cannot be sent, and logs no address', async () => {
+      const error = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      vi.spyOn(mailbox, 'send').mockRejectedValue(
+        Object.assign(new Error(`550 <${EMAIL}> blocked`), { permanent: true }),
+      );
+      await change(OLD, NEW);
+      await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+      expect(error.mock.calls[0]![0]).toEqual({
+        userId: expect.any(String) as string,
+        reason: '550 <[recipient]> blocked',
+      });
+      await signIn(NEW).expect(200);
+    });
+  });
+
+  describe('npm run password:reset', () => {
+    let command: PasswordCommand;
+    let context: TestingModule;
+
+    beforeAll(async () => {
+      context = await Test.createTestingModule({
+        imports: [PasswordCommandModule],
+      })
+        .overrideProvider(PasswordHasher)
+        .useValue(new PasswordHasher({ logN: 10 }))
+        .overrideProvider(MailTransport)
+        .useValue(mailbox)
+        .compile();
+      await context.init();
+      command = context.get(PasswordCommand);
+    });
+    afterAll(() => context?.close());
+
+    it('sets a password, ends every token, and keeps role and status', async () => {
+      await setStatus('pending');
+      const before = await tokensOf(OLD);
+      await command.setPassword(
+        await command.accountOf(' An@Example.com '),
+        NEW,
+      );
+
+      await me(before.accessToken).expect(401);
+      await http()
+        .post('/auth/refresh')
+        .send({ refreshToken: before.refreshToken })
+        .expect(401);
+      await signIn(OLD).expect(401);
+      const { body } = await me((await tokensOf(NEW)).accessToken).expect(200);
+      expect(body).toMatchObject({ role: 'admin', status: 'pending' });
+      await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    });
+
+    it('refuses an unknown or disabled account, and a password against the rules', async () => {
+      const account = await command.accountOf(EMAIL);
+      await expect(command.setPassword(account, 'short')).rejects.toThrow(
+        '8 to 128 characters',
+      );
+      await expect(command.accountOf('nobody@example.com')).rejects.toThrow(
+        'No account has nobody@example.com',
+      );
+      await setStatus('disabled');
+      await expect(command.accountOf(EMAIL)).rejects.toThrow('is disabled');
+      await setStatus('active');
+      await signIn(OLD).expect(200);
+    });
   });
 
   describe('the page', () => {
