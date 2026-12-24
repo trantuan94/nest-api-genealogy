@@ -51,7 +51,7 @@ export class AnniversariesController {
         death: anniversary.death,
         person: toPersonResponse(
           anniversary.person,
-          this.policy.readSensitive(user, anniversary.person),
+          this.policy.visibility(user, anniversary.person),
         ),
       })),
     };

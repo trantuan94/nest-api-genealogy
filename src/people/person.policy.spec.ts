@@ -1,6 +1,6 @@
 import type { Role } from '../users/roles.js';
 import type { User } from '../users/user.js';
-import { withoutSensitive } from './person-response.js';
+import { withoutHidden } from './person-response.js';
 import { PersonPolicy } from './person.policy.js';
 
 const policy = new PersonPolicy();
@@ -38,13 +38,44 @@ describe('PersonPolicy', () => {
     expect(policy.readSensitive(user('editor'), { isLiving: true })).toBe(true);
     expect(policy.readSensitive(user('admin'), { isLiving: true })).toBe(true);
   });
+
+  it("shows any person's linked account to an editor, never to a member", () => {
+    expect(policy.visibility(user('member'), { isLiving: false })).toEqual({
+      sensitive: true,
+      account: false,
+    });
+    expect(policy.visibility(user('editor'), { isLiving: true })).toEqual({
+      sensitive: true,
+      account: true,
+    });
+    expect(policy.readAccount(null)).toBe(false);
+    expect(policy.readAccount(user('editor', 'pending'))).toBe(false);
+  });
 });
 
-describe('withoutSensitive', () => {
-  const view = { surname: 'Nguyễn', address: 'a', contact: 'c' };
+describe('withoutHidden', () => {
+  const view = {
+    surname: 'Nguyễn',
+    address: 'a',
+    contact: 'c',
+    accountId: 'u',
+  };
 
   it('leaves the fields out, rather than nulling them, for a reader who may not see them', () => {
-    expect(withoutSensitive(view, false)).toEqual({ surname: 'Nguyễn' });
-    expect(withoutSensitive(view, true)).toEqual(view);
+    expect(withoutHidden(view, { sensitive: false, account: false })).toEqual({
+      surname: 'Nguyễn',
+    });
+    expect(withoutHidden(view, { sensitive: true, account: false })).toEqual({
+      surname: 'Nguyễn',
+      address: 'a',
+      contact: 'c',
+    });
+    expect(withoutHidden(view, { sensitive: false, account: true })).toEqual({
+      surname: 'Nguyễn',
+      accountId: 'u',
+    });
+    expect(withoutHidden(view, { sensitive: true, account: true })).toEqual(
+      view,
+    );
   });
 });

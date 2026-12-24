@@ -1,0 +1,169 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "123e9019-65df-4815-ade9-e1610f2cb05c",
+  "prevIds": [
+    "b901b5ad-5eb8-4fc7-99ed-8c345b916998"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "users"
+      ],
+      "writes": [
+        "s|fk|app.users.users_person_id_people_id_fkey",
+        "n|fk|app.users.users_person_id_people_id_fkey",
+        "e|fk|app.users.users_person_id_people_id_fkey",
+        "n|con|app.users.users_person_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.users",
+        "n|sch|app",
+        "e|col|app.users.person_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "people",
+        "account_id"
+      ],
+      "writes": [
+        "s|col|app.people.account_id",
+        "n|col|app.people.account_id",
+        "e|col|app.people.account_id"
+      ],
+      "reads": [
+        "n|tbl|app.people",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "users",
+        "person_id"
+      ],
+      "writes": [
+        "s|col|app.users.person_id",
+        "n|col|app.users.person_id",
+        "e|col|app.users.person_id"
+      ],
+      "reads": [
+        "n|tbl|app.users",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "app",
+        "people"
+      ],
+      "writes": [
+        "s|uq|app.people.people_account_unique",
+        "n|uq|app.people.people_account_unique",
+        "e|uq|app.people.people_account_unique",
+        "n|con|app.people.people_account_unique",
+        "n|rel|app.people_account_unique"
+      ],
+      "reads": [
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.people.account_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "people"
+      ],
+      "writes": [
+        "s|fk|app.people.people_account_id_users_id_fkey",
+        "n|fk|app.people.people_account_id_users_id_fkey",
+        "e|fk|app.people.people_account_id_users_id_fkey",
+        "n|con|app.people.people_account_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|tbl|app.users",
+        "n|sch|app",
+        "n|col|app.people.account_id",
+        "n|col|app.users.id",
+        "e|uniqueness|app.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "people",
+        "name": "account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "people",
+        "name": "people_account_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "account_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "people",
+        "name": "people_account_unique",
+        "nameExplicit": true,
+        "columns": [
+          "account_id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"app\",\"users\",\"person_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"app\",\"users\",\"users_person_id_people_id_fkey\"]"
+    }
+  ]
+}

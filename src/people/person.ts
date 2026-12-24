@@ -16,6 +16,9 @@ export interface Person extends PersonRow {
 /** The fields only an editor reads for a living person (`PersonPolicy`). */
 export const SENSITIVE_FIELDS = ['address', 'contact'] as const;
 
+/** The fields only an editor reads, of any person (`PersonPolicy`). */
+export const ACCOUNT_FIELDS = ['accountId'] as const;
+
 /** Surname, then the primary name: "Nguyễn" + "Văn An". */
 export const fullNameOf = (person: Pick<Person, 'surname' | 'names'>) => {
   const primary = person.names.find((name) => name.isPrimary);

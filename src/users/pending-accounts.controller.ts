@@ -10,6 +10,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { AuthorizationService, Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequestId } from '../logging/request-id.decorator.js';
 import { toUserPage, toUserResponse } from './user-response.js';
 import { UserPolicy } from './user.policy.js';
 import type { User } from './user.js';
@@ -50,11 +51,16 @@ export class PendingAccountsController {
    * An editor approves members only; an admin grants any role. 409 when the
    * account is not awaiting approval, which includes one another reviewer
    * decided first.
+   *
+   * With `personId`, the account is linked to that person in the same step:
+   * a live, living person linked to no other account (404, 400, 409), or
+   * the account stays pending.
    */
   @Post(':id/approve')
   @HttpCode(200)
   async approve(
     @CurrentUser() reviewer: User,
+    @RequestId() requestId: string | undefined,
     @Param('id', { schema: userIdSchema }) id: string,
     @Body({ schema: approveSchema }) body: Approve,
   ) {
@@ -64,7 +70,13 @@ export class PendingAccountsController {
       reviewer,
       body.role,
     );
-    return toUserResponse(await this.users.approve(id, body.role));
+    const link = body.personId && {
+      personId: body.personId,
+      context: { actorId: reviewer.id, requestId },
+    };
+    return toUserResponse(
+      await this.users.approve(id, body.role, link || undefined),
+    );
   }
 
   /**

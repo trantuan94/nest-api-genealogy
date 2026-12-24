@@ -30,7 +30,7 @@ export type EventSnapshot = ReturnType<typeof toEventSnapshot>;
 /**
  * A birth as a reader who may not see a living person's sensitive fields
  * sees it: the year, never the month or the day — left out, not nulled, as
- * `withoutSensitive` does. Anything else passes unchanged.
+ * `withoutHidden` does. Anything else passes unchanged.
  */
 export const withoutBirthDay = <T extends Record<string, unknown>>(
   view: T,

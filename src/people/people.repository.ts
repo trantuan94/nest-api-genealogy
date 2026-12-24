@@ -68,6 +68,23 @@ export class PeopleRepository extends BasePgRepository<typeof people> {
     return row;
   }
 
+  /**
+   * The person linked to `accountId`, its row locked until `tx` ends: an
+   * account's own change reads, under the lock, that it still is. Never a
+   * deleted one: deleting a person unlinks it.
+   */
+  async lockLinked(
+    accountId: string,
+    tx: DrizzleTx,
+  ): Promise<PersonRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(people)
+      .where(eq(people.accountId, accountId))
+      .for('update');
+    return row;
+  }
+
   /** The names of each person, in their recorded order. */
   async namesOf(
     personIds: string[],

@@ -71,6 +71,28 @@ export const updatePersonSchema = z
   });
 export type UpdatePerson = z.infer<typeof updatePersonSchema>;
 
+/**
+ * What a linked account changes of its own person (`PATCH /me/person`):
+ * whereabouts, hometown and bio. Never names, generation, lineage or
+ * whether the person lives: those are the tree's, and an editor's.
+ */
+export const ownPersonPatchSchema = z
+  .strictObject({
+    hometown: personFields.hometown,
+    bio: personFields.bio,
+    address: personFields.address,
+    contact: personFields.contact,
+  })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: 'Nothing to change',
+  });
+export type OwnPersonPatch = z.infer<typeof ownPersonPatchSchema>;
+
+/** `PUT /users/:id/person`. */
+export const linkPersonSchema = z.strictObject({ personId: personIdSchema });
+export type LinkPerson = z.infer<typeof linkPersonSchema>;
+
 export const replaceNamesSchema = z.strictObject({ names: personNamesSchema });
 export type ReplaceNames = z.infer<typeof replaceNamesSchema>;
 

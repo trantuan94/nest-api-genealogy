@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -11,6 +12,7 @@ import type {
   SortOrder,
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
+import { isUniqueViolation } from '../database/pg-errors.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { BranchesRepository } from '../branches/branches.repository.js';
 import { EventsRepository } from '../events/events.repository.js';
@@ -24,6 +26,7 @@ import {
 } from './people.repository.js';
 import type {
   CreatePerson,
+  OwnPersonPatch,
   PersonNamesInput,
   UpdatePerson,
 } from './people.schemas.js';
@@ -43,6 +46,16 @@ export interface PeopleQuery extends Pagination {
 }
 
 const NOT_FOUND = 'Person not found';
+
+/** The `errorCode` of the 409 an unlinked account hears from `/me/…`. */
+export const ACCOUNT_NOT_LINKED = 'ACCOUNT_NOT_LINKED';
+
+const notLinked = () =>
+  new ConflictException({
+    statusCode: 409,
+    message: 'This account is not linked to a person of the tree',
+    errorCode: ACCOUNT_NOT_LINKED,
+  });
 
 const namesFrom = (input: PersonNamesInput): PersonName[] =>
   input.map(({ kind, value, hanValue, isPrimary }) => ({
@@ -212,7 +225,114 @@ export class PeopleService {
     });
   }
 
-  /** Soft: the row stays, out of every read but an admin's. */
+  /**
+   * The id of the person linked to `accountId`, or null. Always a live one:
+   * deleting a person unlinks it.
+   */
+  async linkedPersonId(accountId: string): Promise<string | null> {
+    const row = await this.people.findOne(eq(people.accountId, accountId));
+    return row?.id ?? null;
+  }
+
+  /** The person linked to `accountId`; 409 `ACCOUNT_NOT_LINKED` for none. */
+  async getLinked(accountId: string): Promise<Person> {
+    const row = await this.people.findOne(eq(people.accountId, accountId));
+    if (!row) throw notLinked();
+    const [person] = await this.withNames([row]);
+    return person!;
+  }
+
+  /**
+   * Links the account to the person (*Linked account*): a live person (404)
+   * who is living (400). 409 when either is linked to someone else already;
+   * linking a pair again changes nothing. Recorded as the person's change.
+   * Whether the account exists is the caller's to check.
+   */
+  async link(
+    personId: string,
+    accountId: string,
+    context: ChangeContext,
+  ): Promise<Person> {
+    return this.people.transaction((tx) =>
+      this.linkIn(tx, personId, accountId, context),
+    );
+  }
+
+  /** `link`, on the caller's transaction: approving a registration does. */
+  async linkIn(
+    tx: DrizzleTx,
+    personId: string,
+    accountId: string,
+    context: ChangeContext,
+  ): Promise<Person> {
+    try {
+      return await this.changeIn(
+        tx,
+        personId,
+        'live',
+        'update',
+        context,
+        async (locked) => {
+          if (!locked.isLiving) {
+            throw new BadRequestException(
+              'Only a living person is linked to an account',
+            );
+          }
+          if (locked.accountId === accountId) return;
+          if (locked.accountId) {
+            throw new ConflictException(
+              'This person is linked to another account: unlink it first',
+            );
+          }
+          await this.people.updateById(personId, { accountId }, tx);
+        },
+      );
+    } catch (error) {
+      // The account is another person's: `people_account_unique`, which
+      // also settles two links of one account racing, each holding the
+      // lock of its own person. The caller's transaction is lost with it.
+      if (isUniqueViolation(error)) {
+        throw new ConflictException(
+          'This account is linked to another person: unlink it first',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** Unlinks the account from its person; nothing when it has none. */
+  async unlink(accountId: string, context: ChangeContext): Promise<void> {
+    await this.people.transaction(async (tx) => {
+      const linked = await this.people.lockLinked(accountId, tx);
+      if (!linked) return;
+      await this.changeIn(tx, linked.id, 'live', 'update', context, () =>
+        this.people.updateById(linked.id, { accountId: null }, tx).then(),
+      );
+    });
+  }
+
+  /**
+   * The account's own change to its person: whereabouts, hometown and bio,
+   * recorded with the account as actor, no approval. 409
+   * `ACCOUNT_NOT_LINKED` for an account linked to no live person.
+   */
+  updateOwn(
+    accountId: string,
+    patch: OwnPersonPatch,
+    context: ChangeContext,
+  ): Promise<Person> {
+    return this.people.transaction(async (tx) => {
+      // Locked by account, so an unlink cannot slip between the lookup and
+      // the write: the change lands on the person still linked, or none.
+      const linked = await this.people.lockLinked(accountId, tx);
+      if (!linked) throw notLinked();
+      return this.changeIn(tx, linked.id, 'live', 'update', context, () =>
+        this.people.updateById(linked.id, patch, tx).then(),
+      );
+    });
+  }
+
+  /** Soft: the row stays, out of every read but an admin's, and unlinked. */
   async remove(id: string, context: ChangeContext): Promise<void> {
     await this.change(id, 'live', 'delete', context, async (tx) => {
       // Under the person's lock, which founding a branch takes too.
@@ -221,7 +341,11 @@ export class PeopleService {
           'This person founded a branch: delete it first',
         );
       }
-      await this.people.updateById(id, { deletedAt: new Date() }, tx);
+      await this.people.updateById(
+        id,
+        { deletedAt: new Date(), accountId: null },
+        tx,
+      );
     });
   }
 
@@ -279,7 +403,7 @@ export class PeopleService {
         presence,
         action,
         context,
-        write,
+        () => write(tx),
       );
       if (!structural) return current;
       await this.generations.recompute(tx, context);
@@ -294,12 +418,12 @@ export class PeopleService {
     presence: Presence,
     action: 'update' | 'delete' | 'restore',
     context: ChangeContext,
-    write: (tx: DrizzleTx) => Promise<void>,
+    write: (locked: PersonRow) => Promise<void>,
   ): Promise<Person> {
     const locked = await this.people.lock(id, presence, tx);
     if (!locked) throw new NotFoundException(NOT_FOUND);
     const before = toPersonSnapshot(await this.read(locked, tx));
-    await write(tx);
+    await write(locked);
     const current = await this.read((await this.people.findById(id, tx))!, tx);
     const after = toPersonSnapshot(current);
     if (action === 'update' && isDeepStrictEqual(before, after)) return current;

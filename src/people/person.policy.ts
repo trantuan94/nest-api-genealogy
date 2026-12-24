@@ -2,6 +2,7 @@ import { Policy } from '@nestjs/authorization';
 import { hasAtLeast } from '../users/roles.js';
 import type { User } from '../users/user.js';
 import type { Person } from './person.js';
+import type { PersonVisibility } from './person-response.js';
 
 /**
  * Who may do what to the people of the tree: members read, editors write,
@@ -28,5 +29,21 @@ export class PersonPolicy {
    */
   readSensitive(user: User | null, person: Pick<Person, 'isLiving'>): boolean {
     return hasAtLeast(user, 'editor') || (!person.isLiving && this.read(user));
+  }
+
+  /** Read which account a person is linked to: an editor's, dead or alive. */
+  readAccount(user: User | null): boolean {
+    return hasAtLeast(user, 'editor');
+  }
+
+  /** What `user` sees of `person`. */
+  visibility(
+    user: User | null,
+    person: Pick<Person, 'isLiving'>,
+  ): PersonVisibility {
+    return {
+      sensitive: this.readSensitive(user, person),
+      account: this.readAccount(user),
+    };
   }
 }

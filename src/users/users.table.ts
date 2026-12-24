@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 import { appSchema } from '../database/app-schema.js';
-import { people } from '../people/people.table.js';
 import { ROLES } from './roles.js';
 
 export const userRole = appSchema.enum('user_role', ROLES);
@@ -39,10 +38,6 @@ export const users = appSchema.table('users', {
   displayName: varchar('display_name', { length: 100 }).notNull(),
   role: userRole('role').notNull().default('member'),
   status: userStatus('status').notNull().default('active'),
-  /** The person of the tree this account is. Reserved: nothing reads it yet. */
-  personId: uuid('person_id').references(() => people.id, {
-    onDelete: 'set null',
-  }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

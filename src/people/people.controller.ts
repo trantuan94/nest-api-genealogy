@@ -33,12 +33,12 @@ import {
 } from './people.schemas.js';
 import { PeopleService } from './people.service.js';
 import {
+  FULL_VIEW,
   toPersonPage,
   toPersonResponse,
-  withoutSensitive,
+  withoutHidden,
 } from './person-response.js';
 import { PersonPolicy } from './person.policy.js';
-import type { Person } from './person.js';
 
 const contextOf = (
   user: User,
@@ -51,7 +51,7 @@ const contextOf = (
 /**
  * The people of the tree. Members read, editors write, admins delete and
  * restore (`PersonPolicy`). A member never reads a living person's `address`
- * or `contact`, in a person or in its history.
+ * or `contact`, nor any person's `accountId`, in a person or in its history.
  */
 @ApiTags('people')
 @ApiBearerAuth()
@@ -86,7 +86,7 @@ export class PeopleController {
       presence: query.deleted ? 'deleted' : 'live',
       ...(branch ? { ids: await this.branches.membersOf(branch) } : {}),
     });
-    return toPersonPage(page, (person) => this.mayReadSensitive(user, person));
+    return toPersonPage(page, (person) => this.policy.visibility(user, person));
   }
 
   /** One person */
@@ -98,7 +98,7 @@ export class PeopleController {
   ) {
     const person = await this.people.get(id);
     return {
-      ...toPersonResponse(person, this.mayReadSensitive(user, person)),
+      ...toPersonResponse(person, this.policy.visibility(user, person)),
       branchId: await this.branches.branchOf(id),
     };
   }
@@ -122,7 +122,7 @@ export class PeopleController {
       this.policy.remove(user) ? 'any' : 'live',
       query,
     );
-    const visible = this.mayReadSensitive(user, person);
+    const visible = this.policy.visibility(user, person);
     return {
       ...page,
       data: page.data.map((revision) => ({
@@ -130,8 +130,8 @@ export class PeopleController {
         action: revision.action,
         actor: revision.actor,
         requestId: revision.requestId,
-        before: revision.before && withoutSensitive(revision.before, visible),
-        after: revision.after && withoutSensitive(revision.after, visible),
+        before: revision.before && withoutHidden(revision.before, visible),
+        after: revision.after && withoutHidden(revision.after, visible),
         createdAt: revision.createdAt.toISOString(),
       })),
     };
@@ -147,7 +147,7 @@ export class PeopleController {
   ) {
     return toPersonResponse(
       await this.people.create(body, contextOf(user, requestId)),
-      true,
+      FULL_VIEW,
     );
   }
 
@@ -162,7 +162,7 @@ export class PeopleController {
   ) {
     return toPersonResponse(
       await this.people.update(id, body, contextOf(user, requestId)),
-      true,
+      FULL_VIEW,
     );
   }
 
@@ -185,7 +185,7 @@ export class PeopleController {
         body.names,
         contextOf(user, requestId),
       ),
-      true,
+      FULL_VIEW,
     );
   }
 
@@ -216,11 +216,7 @@ export class PeopleController {
   ) {
     return toPersonResponse(
       await this.people.restore(id, contextOf(user, requestId)),
-      true,
+      FULL_VIEW,
     );
-  }
-
-  private mayReadSensitive(user: User, person: Person): boolean {
-    return this.policy.readSensitive(user, person);
   }
 }

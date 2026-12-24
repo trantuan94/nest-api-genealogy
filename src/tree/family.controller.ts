@@ -4,7 +4,7 @@ import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequestId } from '../logging/request-id.decorator.js';
 import { personIdSchema } from '../people/people.schemas.js';
-import { toPersonResponse } from '../people/person-response.js';
+import { FULL_VIEW, toPersonResponse } from '../people/person-response.js';
 import { PersonPolicy } from '../people/person.policy.js';
 import type { User } from '../users/user.js';
 import {
@@ -54,7 +54,7 @@ export class FamilyController {
       requestId,
     });
     return {
-      person: toPersonResponse(person, true),
+      person: toPersonResponse(person, FULL_VIEW),
       union: toUnionResponse(union),
     };
   }
@@ -78,7 +78,7 @@ export class FamilyController {
       requestId,
     });
     return {
-      person: toPersonResponse(person, true),
+      person: toPersonResponse(person, FULL_VIEW),
       union: toUnionResponse(union),
     };
   }
@@ -124,7 +124,7 @@ export class FamilyController {
       direction,
       depth,
       people: people.map((person) =>
-        toPersonResponse(person, this.policy.readSensitive(user, person)),
+        toPersonResponse(person, this.policy.visibility(user, person)),
       ),
       unions: unions.map(toUnionResponse),
     };

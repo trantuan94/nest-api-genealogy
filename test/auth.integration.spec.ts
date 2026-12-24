@@ -53,7 +53,7 @@ describe('Authentication and roles (integration)', () => {
   };
 
   beforeEach(async () => {
-    await db.execute(sql`truncate app.users, app.refresh_tokens`);
+    await db.execute(sql`truncate app.users, app.refresh_tokens cascade`);
     await clearRateLimits();
   });
 
