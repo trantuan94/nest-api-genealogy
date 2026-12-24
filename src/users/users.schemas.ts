@@ -33,5 +33,7 @@ export type ListPending = z.infer<typeof listPendingSchema>;
 /** The role an approved account starts with; `member` unless said otherwise. */
 export const approveSchema = z.strictObject({
   role: z.enum(ROLES).default('member'),
+  /** The person of the tree the account is, linked on approval. */
+  personId: z.uuid().optional(),
 });
 export type Approve = z.infer<typeof approveSchema>;

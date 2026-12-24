@@ -11,6 +11,7 @@ import { CurrentUser, Public, TokenService } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthThrottle } from '../throttling/throttles.js';
+import { PeopleService } from '../people/people.service.js';
 import { toUserResponse } from '../users/user-response.js';
 import type { User } from '../users/user.js';
 import { UsersService } from '../users/users.service.js';
@@ -37,6 +38,7 @@ export class AuthController {
     private readonly users: UsersService,
     private readonly credentials: CredentialsService,
     private readonly tokens: TokenService,
+    private readonly people: PeopleService,
   ) {}
 
   /**
@@ -98,13 +100,21 @@ export class AuthController {
     await this.tokens.revoke(body.refreshToken);
   }
 
-  /** The signed-in account; its `status` says whether it awaits approval */
+  /**
+   * The signed-in account
+   *
+   * @remarks `status` says whether it awaits approval; `personId` is the
+   * person of the tree it is linked to, or null.
+   */
   @ApiBearerAuth()
   @Can.Anyone()
   @AllowPending()
   @Get('me')
-  me(@CurrentUser() user: User) {
-    return toUserResponse(user);
+  async me(@CurrentUser() user: User) {
+    return {
+      ...toUserResponse(user),
+      personId: await this.people.linkedPersonId(user.id),
+    };
   }
 
   /**

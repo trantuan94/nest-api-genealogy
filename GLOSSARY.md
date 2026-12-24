@@ -64,7 +64,7 @@ _Avoid_: audit entry, log, version
 ## Accounts
 
 **Account**:
-Someone who signs in. An Account is not a Person, though it may one day be linked to the Person it is.
+Someone who signs in. An Account is not a Person, though it may be linked to the Person it is (Linked account).
 _Avoid_: user (in prose), member
 
 **Role**:
@@ -75,3 +75,9 @@ An Account that has registered and awaits approval; it may sign in but read noth
 
 **Approval**:
 An editor or admin admitting a Pending account, with the Role it starts with. Its opposite is a rejection, which disables the Account.
+
+**Linked account**:
+The Account that is a given Person, and that Person: at most one each way, set by an editor or on Approval. Only a living Person is linked; one who dies stays linked, and a Deleted person is not. Linking and unlinking are changes to the Person, in its history.
+
+**Own person**:
+The Person an Account is linked to, as that Account sees it: it may change its Whereabouts, hometown and bio without an editor, and nothing else of it.

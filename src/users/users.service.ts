@@ -14,6 +14,8 @@ import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
 import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
+import { PeopleService } from '../people/people.service.js';
+import type { ChangeContext } from '../revisions/revisions.js';
 import type { Role } from './roles.js';
 import { normalizeEmail, type User } from './user.js';
 import { UsersRepository } from './users.repository.js';
@@ -47,6 +49,7 @@ export class UsersService {
     private readonly users: UsersRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly people: PeopleService,
   ) {}
 
   /**
@@ -140,13 +143,25 @@ export class UsersService {
    * account is still pending, so two reviewers deciding at once cannot both
    * win: the second gets a 409, as does any account not awaiting approval.
    * Who may grant `role` is the caller's to check (`UserPolicy.grant`).
+   *
+   * With `link`, the account is also linked to that person, on the same
+   * transaction: a person who cannot be linked leaves the account pending.
    */
-  async approve(id: string, role: Role): Promise<User> {
-    const [approved] = await this.users.update(
-      and(eq(users.id, id), eq(users.status, 'pending'))!,
-      { status: 'active', role },
-    );
-    return approved ?? this.notPending(id);
+  async approve(
+    id: string,
+    role: Role,
+    link?: { personId: string; context: ChangeContext },
+  ): Promise<User> {
+    return this.users.transaction(async (tx) => {
+      const [approved] = await this.users.update(
+        and(eq(users.id, id), eq(users.status, 'pending'))!,
+        { status: 'active', role },
+        tx,
+      );
+      if (!approved) return this.notPending(id, tx);
+      if (link) await this.people.linkIn(tx, link.personId, id, link.context);
+      return approved;
+    });
   }
 
   /**

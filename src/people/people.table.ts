@@ -11,6 +11,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { appSchema } from '../database/app-schema.js';
+import { users } from '../users/users.table.js';
 
 export const GENDERS = ['male', 'female', 'unknown'] as const;
 export type Gender = (typeof GENDERS)[number];
@@ -41,6 +42,10 @@ export const MAX_GENERATION = 200;
  * A person of the family tree. `address` and `contact` are sensitive: a
  * member never reads them for a living person (`PersonPolicy`). A deleted
  * person keeps its row, with `deleted_at` set, until an admin restores it.
+ *
+ * `account_id` is the account this person is (*Linked account*): at most one
+ * each way, by the unique constraint and by `users` having no column back.
+ * Only a live, living person is linked; deleting one unlinks it.
  */
 export const people = appSchema.table(
   'people',
@@ -58,6 +63,9 @@ export const people = appSchema.table(
     notes: text('notes'),
     address: varchar('address', { length: 500 }),
     contact: varchar('contact', { length: 500 }),
+    accountId: uuid('account_id')
+      .unique('people_account_unique')
+      .references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

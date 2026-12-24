@@ -45,5 +45,6 @@ import { EventsService } from '../events/events.service.js';
     BranchesRepository,
     BranchesService,
   ],
+  exports: [PeopleService, PersonPolicy],
 })
 export class PeopleModule {}
