@@ -7,6 +7,7 @@ import {
 import { and, eq, ne, type SQL } from 'drizzle-orm';
 import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
+import { PasswordNotices } from './password-notices.service.js';
 import { passwordClaim } from './password-claim.js';
 import { normalizeEmail, type User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
@@ -31,6 +32,7 @@ export class CredentialsService {
     private readonly users: UsersRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly notices: PasswordNotices,
   ) {}
 
   /**
@@ -98,7 +100,9 @@ export class CredentialsService {
   /**
    * Replaces the password when `currentPassword` is right (false otherwise),
    * and ends every token of the account, under the session lock.
-   * 409 when another change replaced the password since it was checked.
+   * 409 when another change replaced the password since it was checked. The
+   * account is told by mail, but not while it is `pending`: anyone can register
+   * a stranger's address, and would mail them with every change.
    */
   async changePassword(
     userId: string,
@@ -113,20 +117,24 @@ export class CredentialsService {
     }
     const provenHash = found!.passwordHash;
     const passwordHash = await this.passwordHasher.hash(newPassword);
-    await this.replace(
+    const user = await this.replace(
       userId,
       passwordHash,
       eq(users.passwordHash, provenHash),
     );
+    if (user.status !== 'pending') this.notices.send(user);
     return true;
   }
 
   /**
-   * Replaces a password whose owner proved the account by a reset link, and
-   * ends every token of it. 409 when the account was disabled meanwhile.
+   * Replaces a password without the old one — by a reset link, or by whoever
+   * runs the server (`PasswordCommand`) — ends every token of the account and
+   * tells it by mail. 409 when the account was disabled meanwhile.
    */
-  replacePassword(userId: string, passwordHash: string): Promise<void> {
-    return this.replace(userId, passwordHash, ne(users.status, 'disabled'));
+  async replacePassword(userId: string, passwordHash: string): Promise<void> {
+    this.notices.send(
+      await this.replace(userId, passwordHash, ne(users.status, 'disabled')),
+    );
   }
 
   /** `provided`: what must still hold of the account, else 409. */
@@ -134,8 +142,8 @@ export class CredentialsService {
     userId: string,
     passwordHash: string,
     provided: SQL,
-  ): Promise<void> {
-    await this.users.transaction((tx) =>
+  ): Promise<User> {
+    return this.users.transaction((tx) =>
       withAmbientTransaction(tx, async () => {
         await advisoryXactLock(tx, sessionLockKey(userId));
         const [changed] = await this.users.update(
@@ -154,6 +162,7 @@ export class CredentialsService {
         // refused, and one that held the lock first has saved the token this
         // revokes.
         await this.tokens.revokeAll(userId);
+        return changed;
       }),
     );
   }

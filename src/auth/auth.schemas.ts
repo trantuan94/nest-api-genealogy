@@ -4,7 +4,7 @@ export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 
 /** At sign-up and on a change: never checked at sign-in, so older rules keep working. */
-const newPassword = z.string().min(PASSWORD_MIN).max(PASSWORD_MAX);
+export const newPassword = z.string().min(PASSWORD_MIN).max(PASSWORD_MAX);
 
 export const signUpSchema = z.strictObject({
   email: z.string().trim().max(254).pipe(z.email()),

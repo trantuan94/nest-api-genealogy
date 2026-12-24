@@ -1,7 +1,9 @@
 import type { AuthenticationModuleOptions } from '@nestjs/authentication';
+import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import {
   type PasswordResetEnv,
+  passwordResetEnvOf,
   passwordResetUrl,
   RESET_LINK_HOURS,
 } from './password-reset-options.js';
@@ -16,6 +18,20 @@ export type AuthenticationEnv = Pick<
   | 'JWT_AUDIENCE'
 > &
   PasswordResetEnv;
+
+export const authenticationEnvOf = (
+  config: ConfigService<Env, true>,
+): AuthenticationEnv => ({
+  JWT_SECRET: config.get('JWT_SECRET', { infer: true }),
+  JWT_ACCESS_TTL: config.get('JWT_ACCESS_TTL', { infer: true }),
+  JWT_REFRESH_TTL: config.get('JWT_REFRESH_TTL', { infer: true }),
+  JWT_REFRESH_ABSOLUTE_TTL: config.get('JWT_REFRESH_ABSOLUTE_TTL', {
+    infer: true,
+  }),
+  JWT_ISSUER: config.get('JWT_ISSUER', { infer: true }),
+  JWT_AUDIENCE: config.get('JWT_AUDIENCE', { infer: true }),
+  ...passwordResetEnvOf(config),
+});
 
 /**
  * Bearer tokens this service issues and verifies itself: HS256 with

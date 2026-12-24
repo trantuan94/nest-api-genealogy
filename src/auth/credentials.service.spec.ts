@@ -1,10 +1,12 @@
 import { PasswordHasher, type TokenService } from '@nestjs/authentication';
 import type { User } from '../users/user.js';
 import type { UsersRepository } from '../users/users.repository.js';
+import type { PasswordNotices } from './password-notices.service.js';
 import { CredentialsService } from './credentials.service.js';
 
 const hasher = new PasswordHasher({ logN: 10 });
 const tokens = {} as TokenService;
+const notices = {} as PasswordNotices;
 const user = (status: User['status'] = 'active') =>
   ({ id: 'u-1', email: 'an@example.com', status }) as User;
 
@@ -25,7 +27,7 @@ describe('CredentialsService.verify', () => {
       user: user(),
       passwordHash: await hasher.hash('correct horse'),
     });
-    const service = new CredentialsService(repository, hasher, tokens);
+    const service = new CredentialsService(repository, hasher, tokens, notices);
 
     await expect(
       service.verify('  An@Example.COM ', 'correct horse'),
@@ -39,11 +41,13 @@ describe('CredentialsService.verify', () => {
       repositoryWith({ user: user(), passwordHash }).repository,
       hasher,
       tokens,
+      notices,
     );
     const disabled = new CredentialsService(
       repositoryWith({ user: user('disabled'), passwordHash }).repository,
       hasher,
       tokens,
+      notices,
     );
 
     await expect(active.verify('an@example.com', 'wrong')).resolves.toBeNull();
@@ -60,6 +64,7 @@ describe('CredentialsService.verify', () => {
       }).repository,
       hasher,
       tokens,
+      notices,
     );
 
     await expect(
@@ -73,6 +78,7 @@ describe('CredentialsService.verify', () => {
       repositoryWith(undefined).repository,
       hasher,
       tokens,
+      notices,
     );
 
     await expect(service.verify('nobody@example.com', 'x')).resolves.toBeNull();
