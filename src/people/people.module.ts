@@ -18,6 +18,7 @@ import { EventsController } from '../events/events.controller.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { EventsService } from '../events/events.service.js';
 import { KinshipController } from '../kinship/kinship.controller.js';
+import { KinshipRepository } from '../kinship/kinship.repository.js';
 import { KinshipService } from '../kinship/kinship.service.js';
 
 /**
@@ -48,6 +49,7 @@ import { KinshipService } from '../kinship/kinship.service.js';
     AnniversariesService,
     BranchesRepository,
     BranchesService,
+    KinshipRepository,
     KinshipService,
   ],
   exports: [PeopleService, PersonPolicy, KinshipService],

@@ -433,9 +433,24 @@ describe('kinshipBetween', () => {
       });
     });
 
-    it('goes no further than one marriage, nor past a step relation', () => {
+    it('names no one past one marriage, nor past a step relation, yet gives the path', () => {
       // Rể's wife's nephew's wife: two marriages.
-      expect(between('Rể', 'Mai')).toBeUndefined();
+      expect(between('Rể', 'Mai')).toEqual({
+        term: null,
+        reciprocalTerm: null,
+        ambiguous: false,
+        generationDelta: -1,
+        path: [
+          { personId: 'Rể', relation: 'self' },
+          { personId: 'Hai', relation: 'spouse' },
+          { personId: 'Tổ', relation: 'parent' },
+          { personId: 'Cả', relation: 'child' },
+          { personId: 'An', relation: 'child' },
+          { personId: 'Mai', relation: 'spouse' },
+        ],
+        description: 'vợ của con trai của con trai của bố của vợ',
+        otherPaths: [],
+      });
       const given = tree();
       given.people.push({ id: 'Con Dũng', gender: 'male', birth: null });
       given.unions.push({
@@ -456,7 +471,7 @@ describe('kinshipBetween', () => {
       });
     });
 
-    it('prefers blood to marriage', () => {
+    it('puts blood first, and keeps the marriage as another path', () => {
       const given = tree();
       given.unions.push({
         id: 'u-cousins',
@@ -464,8 +479,47 @@ describe('kinshipBetween', () => {
         partnerBId: 'Bình',
         order: 1,
       });
-      expect(between('Cường', 'Bình', given)).toMatchObject({
-        term: 'chị họ',
+      const cousins = between('Cường', 'Bình', given)!;
+      expect(cousins.term).toBe('chị họ');
+      expect(cousins.otherPaths).toEqual([
+        expect.objectContaining({ term: 'vợ', reciprocalTerm: 'chồng' }),
+      ]);
+      // A blood path of four steps still ranks before a marriage of three.
+      const uncle = between('Cường', 'Cả', given)!;
+      expect(uncle.term).toBe('bác');
+      expect(uncle.otherPaths.map((each) => each.term)).toContain('bố vợ');
+    });
+
+    it("never calls a couple's own child a step child", () => {
+      expect(between('Cả', 'An')).toMatchObject({
+        term: 'con',
+        otherPaths: [],
+      });
+      expect(between('Dâu', 'An')!.otherPaths).toEqual([]);
+      expect(between('An', 'Cả')!.otherPaths).toEqual([]);
+    });
+
+    it('never goes through a person twice', () => {
+      // Cường marries his cousin Bình, and has a son by a second wife: the
+      // way through Bình comes back down through Cường himself.
+      const given = tree();
+      given.people.push(
+        { id: 'Hai Vợ', gender: 'female', birth: null },
+        { id: 'Con', gender: 'male', birth: null },
+      );
+      given.unions.push(
+        { id: 'u-cousins', partnerAId: 'Cường', partnerBId: 'Bình', order: 1 },
+        { id: 'u-second', partnerAId: 'Cường', partnerBId: 'Hai Vợ', order: 2 },
+      );
+      given.children.push({
+        unionId: 'u-second',
+        childId: 'Con',
+        relation: 'birth',
+        birthOrder: null,
+      });
+      expect(between('Cường', 'Con', given)).toMatchObject({
+        term: 'con',
+        otherPaths: [],
       });
     });
   });

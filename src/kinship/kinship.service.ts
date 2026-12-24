@@ -1,22 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, isNotNull } from 'drizzle-orm';
-import type { Database } from '../database/database.js';
-import { events } from '../events/events.table.js';
-import { presenceIs } from '../people/people.repository.js';
 import { PeopleService } from '../people/people.service.js';
 import { PersonPolicy } from '../people/person.policy.js';
-import { people } from '../people/people.table.js';
 import type { User } from '../users/user.js';
-import { unionChildren, unions } from '../tree/unions.table.js';
-import {
-  type KinBirth,
-  type KinTree,
-  type Kinship,
-  kinshipBetween,
-} from './kinship.js';
+import { type KinBirth, type Kinship, kinshipBetween } from './kinship.js';
+import { KinshipRepository } from './kinship.repository.js';
 
-/** Two people the tree does not connect, within one marriage. */
+/** Two people the tree does not connect at all. */
 export const UNRELATED: Kinship = {
   term: null,
   reciprocalTerm: null,
@@ -42,7 +31,7 @@ const yearOnly = (birth: KinBirth | null): KinBirth | null =>
 @Injectable()
 export class KinshipService {
   constructor(
-    @InjectDrizzle() private readonly db: Database,
+    private readonly trees: KinshipRepository,
     private readonly people: PeopleService,
     private readonly policy: PersonPolicy,
   ) {}
@@ -56,60 +45,16 @@ export class KinshipService {
     return kinshipBetween(await this.load(reader), a, b) ?? UNRELATED;
   }
 
-  private async load(reader: User): Promise<KinTree> {
-    const [persons, allUnions, children, births] = await Promise.all([
-      this.db
-        .select({
-          id: people.id,
-          gender: people.gender,
-          isLiving: people.isLiving,
-        })
-        .from(people)
-        .where(presenceIs('live')),
-      this.db
-        .select({
-          id: unions.id,
-          partnerAId: unions.partnerAId,
-          partnerBId: unions.partnerBId,
-          order: unions.order,
-        })
-        .from(unions),
-      this.db
-        .select({
-          unionId: unionChildren.unionId,
-          childId: unionChildren.childId,
-          relation: unionChildren.relation,
-          birthOrder: unionChildren.birthOrder,
-        })
-        .from(unionChildren),
-      this.db
-        .select({
-          personId: events.personId,
-          calendar: events.calendar,
-          year: events.year,
-          month: events.month,
-          day: events.day,
-          qualifier: events.qualifier,
-          sortKey: events.sortKey,
-        })
-        .from(events)
-        .where(and(eq(events.kind, 'birth'), isNotNull(events.personId))),
-    ]);
-    const birthOf = new Map(
-      births.map(({ personId, ...birth }) => [personId!, birth]),
-    );
+  private async load(reader: User) {
+    const tree = await this.trees.loadLiveTree();
     return {
-      people: persons.map(({ isLiving, ...person }) => {
-        const birth = birthOf.get(person.id) ?? null;
-        return {
-          ...person,
-          birth: this.policy.readSensitive(reader, { isLiving })
-            ? birth
-            : yearOnly(birth),
-        };
-      }),
-      unions: allUnions,
-      children,
+      ...tree,
+      people: tree.people.map(({ isLiving, ...person }) => ({
+        ...person,
+        birth: this.policy.readSensitive(reader, { isLiving })
+          ? person.birth
+          : yearOnly(person.birth),
+      })),
     };
   }
 }
