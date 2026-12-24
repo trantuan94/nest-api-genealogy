@@ -355,6 +355,29 @@ describe('Linked accounts (integration)', () => {
       });
     });
 
+    it("hides from another member who made an account's own change, which would give the link away", async () => {
+      const an = await person('An');
+      await link(member.id, an).expect(200);
+      await http()
+        .patch('/me/person')
+        .set(member.auth)
+        .send({ bio: 'Kỹ sư' })
+        .expect(200);
+
+      const other = await account('member');
+      const asMember = await http()
+        .get(`/people/${an}/history`)
+        .set(other.auth)
+        .expect(200);
+      expect(asMember.body.data.length).toBeGreaterThan(0);
+      for (const entry of asMember.body.data) {
+        expect(entry).not.toHaveProperty('actor');
+      }
+      expect((await historyOf(an))[0]).toMatchObject({
+        actor: { id: member.id },
+      });
+    });
+
     it('refuses anything but those fields', async () => {
       await link(member.id, await person('An')).expect(200);
       for (const patch of [
