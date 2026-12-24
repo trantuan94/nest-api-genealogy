@@ -283,12 +283,22 @@ describe('Linked accounts (integration)', () => {
         .set(editor.auth)
         .send({ personId: an })
         .expect(200);
-      expect(body.status).toBe('active');
+      expect(body).toMatchObject({ status: 'active', personId: an });
       expect(await personIdOf(pending)).toBe(an);
       expect((await historyOf(an))[0]).toMatchObject({
         actor: { id: editor.id },
         after: { accountId: pending.id },
       });
+    });
+
+    it('answers a null personId when approved without a person', async () => {
+      const pending = await account('member', 'pending');
+      const { body } = await http()
+        .post(`/pending-accounts/${pending.id}/approve`)
+        .set(editor.auth)
+        .send({})
+        .expect(200);
+      expect(body).toMatchObject({ status: 'active', personId: null });
     });
 
     it('leaves the account pending when the person cannot be linked', async () => {

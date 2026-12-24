@@ -70,6 +70,17 @@ const namesFrom = (input: PersonNamesInput): PersonName[] =>
  * `before`, writes, and records a revision on the same transaction: a change
  * and its history commit together, and two writes to one person take turns.
  */
+/** The person an account is to be linked to, and who asked. */
+export interface PersonToLink {
+  personId: string;
+  context: ChangeContext;
+}
+
+/** A *Linked account* to be made: the person, the account, who asked. */
+export interface AccountLink extends PersonToLink {
+  accountId: string;
+}
+
 @Injectable()
 export class PeopleService {
   constructor(
@@ -230,13 +241,12 @@ export class PeopleService {
    * deleting a person unlinks it.
    */
   async linkedPersonId(accountId: string): Promise<string | null> {
-    const row = await this.people.findOne(eq(people.accountId, accountId));
-    return row?.id ?? null;
+    return (await this.people.findLinked(accountId))?.id ?? null;
   }
 
   /** The person linked to `accountId`; 409 `ACCOUNT_NOT_LINKED` for none. */
   async getLinked(accountId: string): Promise<Person> {
-    const row = await this.people.findOne(eq(people.accountId, accountId));
+    const row = await this.people.findLinked(accountId);
     if (!row) throw notLinked();
     const [person] = await this.withNames([row]);
     return person!;
@@ -248,22 +258,14 @@ export class PeopleService {
    * linking a pair again changes nothing. Recorded as the person's change.
    * Whether the account exists is the caller's to check.
    */
-  async link(
-    personId: string,
-    accountId: string,
-    context: ChangeContext,
-  ): Promise<Person> {
-    return this.people.transaction((tx) =>
-      this.linkIn(tx, personId, accountId, context),
-    );
+  async link(link: AccountLink): Promise<Person> {
+    return this.people.transaction((tx) => this.linkIn(tx, link));
   }
 
   /** `link`, on the caller's transaction: approving a registration does. */
   async linkIn(
     tx: DrizzleTx,
-    personId: string,
-    accountId: string,
-    context: ChangeContext,
+    { personId, accountId, context }: AccountLink,
   ): Promise<Person> {
     try {
       return await this.changeIn(

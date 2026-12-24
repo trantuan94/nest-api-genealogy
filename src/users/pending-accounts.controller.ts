@@ -11,6 +11,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import { AuthorizationService, Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequestId } from '../logging/request-id.decorator.js';
+import { PeopleService } from '../people/people.service.js';
 import { toUserPage, toUserResponse } from './user-response.js';
 import { UserPolicy } from './user.policy.js';
 import type { User } from './user.js';
@@ -35,6 +36,7 @@ import { UsersService } from './users.service.js';
 export class PendingAccountsController {
   constructor(
     private readonly users: UsersService,
+    private readonly people: PeopleService,
     private readonly authorization: AuthorizationService,
   ) {}
 
@@ -54,7 +56,8 @@ export class PendingAccountsController {
    *
    * With `personId`, the account is linked to that person in the same step:
    * a live, living person linked to no other account (404, 400, 409), or
-   * the account stays pending.
+   * the account stays pending. The answer carries `personId`, the person
+   * the account is linked to, or null.
    */
   @Post(':id/approve')
   @HttpCode(200)
@@ -70,13 +73,17 @@ export class PendingAccountsController {
       reviewer,
       body.role,
     );
-    const link = body.personId && {
-      personId: body.personId,
-      context: { actorId: reviewer.id, requestId },
+    const link = body.personId
+      ? {
+          personId: body.personId,
+          context: { actorId: reviewer.id, requestId },
+        }
+      : undefined;
+    const approved = await this.users.approve(id, body.role, link);
+    return {
+      ...toUserResponse(approved),
+      personId: await this.people.linkedPersonId(id),
     };
-    return toUserResponse(
-      await this.users.approve(id, body.role, link || undefined),
-    );
   }
 
   /**

@@ -14,8 +14,7 @@ import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
 import { withAmbientTransaction } from '../database/ambient-transaction.js';
 import { advisoryXactLock, sessionLockKey } from '../database/pg-locks.js';
-import { PeopleService } from '../people/people.service.js';
-import type { ChangeContext } from '../revisions/revisions.js';
+import { PeopleService, type PersonToLink } from '../people/people.service.js';
 import type { Role } from './roles.js';
 import { normalizeEmail, type User } from './user.js';
 import { UsersRepository } from './users.repository.js';
@@ -147,11 +146,7 @@ export class UsersService {
    * With `link`, the account is also linked to that person, on the same
    * transaction: a person who cannot be linked leaves the account pending.
    */
-  async approve(
-    id: string,
-    role: Role,
-    link?: { personId: string; context: ChangeContext },
-  ): Promise<User> {
+  async approve(id: string, role: Role, link?: PersonToLink): Promise<User> {
     return this.users.transaction(async (tx) => {
       const [approved] = await this.users.update(
         and(eq(users.id, id), eq(users.status, 'pending'))!,
@@ -159,7 +154,7 @@ export class UsersService {
         tx,
       );
       if (!approved) return this.notPending(id, tx);
-      if (link) await this.people.linkIn(tx, link.personId, id, link.context);
+      if (link) await this.people.linkIn(tx, { ...link, accountId: id });
       return approved;
     });
   }

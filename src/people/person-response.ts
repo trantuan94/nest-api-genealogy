@@ -3,6 +3,7 @@ import {
   ACCOUNT_FIELDS,
   fullNameOf,
   type Person,
+  type PersonVisibility,
   SENSITIVE_FIELDS,
 } from './person.js';
 
@@ -32,16 +33,6 @@ export const toPersonSnapshot = (person: Person) => ({
   })),
 });
 export type PersonSnapshot = ReturnType<typeof toPersonSnapshot>;
-
-/**
- * What a reader of one person may see beyond its public fields:
- * `sensitive` its whereabouts (`PersonPolicy.readSensitive`), `account` its
- * linked account (`PersonPolicy.readAccount`).
- */
-export interface PersonVisibility {
-  sensitive: boolean;
-  account: boolean;
-}
 
 /** An editor's view: everything. */
 export const FULL_VIEW: PersonVisibility = { sensitive: true, account: true };

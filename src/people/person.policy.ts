@@ -1,8 +1,7 @@
 import { Policy } from '@nestjs/authorization';
 import { hasAtLeast } from '../users/roles.js';
 import type { User } from '../users/user.js';
-import type { Person } from './person.js';
-import type { PersonVisibility } from './person-response.js';
+import type { Person, PersonVisibility } from './person.js';
 
 /**
  * Who may do what to the people of the tree: members read, editors write,

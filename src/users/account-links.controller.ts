@@ -42,9 +42,10 @@ export class AccountLinksController {
   ) {
     await this.users.get(id);
     return toPersonResponse(
-      await this.people.link(body.personId, id, {
-        actorId: user.id,
-        requestId,
+      await this.people.link({
+        personId: body.personId,
+        accountId: id,
+        context: { actorId: user.id, requestId },
       }),
       FULL_VIEW,
     );
