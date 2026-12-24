@@ -44,9 +44,9 @@ export class MeController {
   /**
    * Turn giỗ reminders on or off
    *
-   * @remarks Your choice only, for now: no reminder is sent yet. They will
-   * be of the giỗ of your ancestors (and, for a dâu or rể, your spouse's), a
-   * few days ahead, each mail with a link that turns them off again.
+   * @remarks You are reminded a few days ahead, in one mail, of the giỗ of
+   * your ancestors, your spouse and your spouse's ancestors. Every mail
+   * carries a link that turns them off again.
    */
   @Put('reminders')
   async setReminders(

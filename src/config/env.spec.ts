@@ -23,7 +23,20 @@ describe('envSchema', () => {
       JWT_ACCESS_TTL: '15m',
       JWT_REFRESH_TTL: '30d',
       JWT_REFRESH_ABSOLUTE_TTL: '90d',
+      REMINDERS_ENABLED: true,
+      REMINDERS_CRON: '0 7 * * *',
+      REMINDERS_DAYS_AHEAD: 7,
+      REMINDERS_MAX_GENERATIONS: 5,
     });
+  });
+
+  it.each([
+    { REMINDERS_CRON: 'every morning' },
+    { REMINDERS_DAYS_AHEAD: '0' },
+    { REMINDERS_MAX_GENERATIONS: '0' },
+    { REMINDERS_ENABLED: 'maybe' },
+  ])('refuses %o', (bad) => {
+    expect(envSchema.safeParse({ ...required, ...bad }).success).toBe(false);
   });
 
   it('requires DATABASE_URL, REDIS_URL and JWT_SECRET', () => {
