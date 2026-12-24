@@ -1,9 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { userIdSchema } from '../users/users.schemas.js';
 
 /** What the signature covers besides the account: a token for nothing else. */
 const PURPOSE = 'genealogy:reminders:unsubscribe:v1';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const signatureOf = (secret: string, accountId: string): Buffer =>
   createHmac('sha256', secret).update(`${PURPOSE}:${accountId}`).digest();
@@ -32,7 +31,7 @@ export const verifyUnsubscribeToken = (
   const dot = token.indexOf('.');
   if (dot < 0) return undefined;
   const accountId = token.slice(0, dot);
-  if (!UUID.test(accountId)) return undefined;
+  if (!userIdSchema.safeParse(accountId).success) return undefined;
   const given = Buffer.from(token.slice(dot + 1), 'base64url');
   const expected = signatureOf(secret, accountId);
   if (given.length !== expected.length) return undefined;

@@ -33,8 +33,8 @@ export class MeController {
   /**
    * Whether you get giỗ reminders by email
    *
-   * @remarks Off until you turn it on. Any account may: one linked to no
-   * person is reminded of nothing until it is linked.
+   * @remarks Off until you turn it on. Any approved account may: one linked to
+   * no person is reminded of nothing until it is linked.
    */
   @Get('reminders')
   reminders(@CurrentUser() user: User): Reminders {
@@ -44,9 +44,9 @@ export class MeController {
   /**
    * Turn giỗ reminders on or off
    *
-   * @remarks You are reminded of the giỗ of your ancestors (and, for a
-   * dâu or rể, your spouse's) a few days ahead, in one mail. Every mail
-   * carries a link that turns them off again.
+   * @remarks Your choice only, for now: no reminder is sent yet. They will
+   * be of the giỗ of your ancestors (and, for a dâu or rể, your spouse's), a
+   * few days ahead, each mail with a link that turns them off again.
    */
   @Put('reminders')
   async setReminders(

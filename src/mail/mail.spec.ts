@@ -1,6 +1,12 @@
 import { Logger } from '@nestjs/common';
-import { LogMailTransport, SmtpTransport } from '@nestjs/mail';
+import { ConfigService } from '@nestjs/config';
+import {
+  LogMailTransport,
+  type MailTransport,
+  SmtpTransport,
+} from '@nestjs/mail';
 import { createServer, type Server } from 'node:net';
+import type { Env } from '../config/env.js';
 import { mailOptionsFor } from './mail-options.js';
 import { SmtpCheck } from './smtp-check.js';
 
@@ -24,6 +30,9 @@ describe('mailOptionsFor', () => {
 
 describe('SmtpCheck', () => {
   let server: Server | undefined;
+  const check = (transport: MailTransport, env: Partial<Env> = {}) =>
+    new SmtpCheck(transport, new ConfigService<Env, true>(env)).check();
+  const smtp = () => new SmtpTransport({ host: 'smtp.example.com' });
 
   afterEach(async () => {
     vi.restoreAllMocks();
@@ -53,7 +62,7 @@ describe('SmtpCheck', () => {
       port,
       startTls: 'never',
     });
-    await expect(new SmtpCheck(transport).check()).resolves.toBeUndefined();
+    await expect(check(transport)).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ err: expect.anything() }),
       expect.stringContaining('no mail will be delivered'),
@@ -65,8 +74,32 @@ describe('SmtpCheck', () => {
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => {});
     const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
-    await new SmtpCheck(new LogMailTransport()).check();
+    await check(new LogMailTransport());
     expect(warn).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ MAIL_USER: 'giapha' }, 'accepted the connection and the login'],
+    [{}, 'no login is configured'],
+  ])('says whether a login was checked (%o)', async (env, message) => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const transport = smtp();
+    vi.spyOn(transport, 'verify').mockResolvedValue(undefined);
+    await check(transport, { MAIL_FROM: 'giapha@example.com', ...env });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(message));
+  });
+
+  it('warns when SMTP is set without MAIL_FROM, and only then', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const transport = smtp();
+    vi.spyOn(transport, 'verify').mockResolvedValue(undefined);
+    await check(transport, { MAIL_FROM: 'giapha@example.com' });
+    expect(warn).not.toHaveBeenCalled();
+    await check(transport);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('MAIL_FROM'));
   });
 });

@@ -10,6 +10,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import type { Database } from '../src/database/database.js';
+import { setupSecurity } from '../src/security/security.js';
+import { AUTH_PER_IP } from '../src/throttling/throttles.js';
 import { signUnsubscribeToken } from '../src/reminders/unsubscribe-token.js';
 
 interface Account {
@@ -39,6 +41,7 @@ describe('Giỗ reminders (integration)', () => {
       .useValue(new PasswordHasher({ logN: 10 }))
       .compile();
     app = moduleRef.createNestApplication();
+    setupSecurity(app, { NODE_ENV: 'test', CORS_ORIGINS: undefined });
     await app.init();
     db = app.get<Database>(getDrizzleToken());
     tokens = app.get(TokenService);
@@ -210,10 +213,46 @@ describe('Giỗ reminders (integration)', () => {
       expect(await enabled(member.id)).toBe(true);
     });
 
-    it('refuses a missing token', async () => {
-      await http().get('/reminders/unsubscribe').expect(400);
-      await http().post('/reminders/unsubscribe').expect(400);
+    it('answers a missing, repeated or overlong token with the page too', async () => {
+      for (const query of [
+        {},
+        { token: '' },
+        { token: ['a', 'b'] },
+        { token: 'x'.repeat(500) },
+      ]) {
+        for (const response of [
+          await http().get('/reminders/unsubscribe').query(query).expect(400),
+          await http().post('/reminders/unsubscribe').query(query).expect(400),
+        ]) {
+          expect(response.text).toContain('Liên kết không hợp lệ');
+        }
+      }
       expect(await enabled(member.id)).toBe(true);
+    });
+
+    it('lets the form post its real Origin, which the CSRF check accepts', async () => {
+      const query = { token: tokenFor(member.id) };
+      // Under helmet's `no-referrer` a browser would post `Origin: null`.
+      await http()
+        .get('/reminders/unsubscribe')
+        .query(query)
+        .expect('Referrer-Policy', 'same-origin');
+      await http()
+        .post('/reminders/unsubscribe')
+        .query(query)
+        .set({ Host: 'giapha.example', Origin: 'http://giapha.example' })
+        .expect(200);
+      expect(await enabled(member.id)).toBe(false);
+    });
+
+    it('serves more recipients behind one address than a sign-in route would', async () => {
+      const token = tokenFor(member.id);
+      for (let i = 0; i <= AUTH_PER_IP; i++) {
+        await http()
+          .post('/reminders/unsubscribe')
+          .query({ token })
+          .expect(200);
+      }
     });
   });
 });

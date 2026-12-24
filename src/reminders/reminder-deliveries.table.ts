@@ -7,9 +7,10 @@ import { users } from '../users/users.table.js';
 /**
  * Each giỗ an account was reminded of: one row per account, deceased person
  * and day the giỗ falls on (`occurs_on`, solar), so no giỗ is reminded
- * twice. A row is inserted to CLAIM the reminder before the mail goes out —
- * the unique constraint decides which instance sends — and deleted again if
- * the send fails; `sent_at` is set once it went. Keyed on the day rather
+ * twice. Nothing writes it yet: the daily job will insert a row to CLAIM a
+ * reminder before the mail goes out — the unique constraint decides which
+ * instance sends — delete it if the send fails, and set `sent_at` once it
+ * went. Keyed on the day rather
  * than the year: a lunar date can fall twice in one solar year.
  */
 export const reminderDeliveries = appSchema.table(

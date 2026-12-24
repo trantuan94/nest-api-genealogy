@@ -208,4 +208,37 @@ describe('envSchema', () => {
       465,
     );
   });
+
+  it('reads a blank mail or reminders variable as unset', () => {
+    const parsed = envSchema.parse({
+      ...required,
+      MAIL_HOST: '',
+      MAIL_PORT: '',
+      MAIL_USER: '',
+      MAIL_PASSWORD: '',
+      MAIL_FROM: '',
+      PUBLIC_URL: '',
+      REMINDERS_SECRET: '',
+    });
+    expect(parsed).toEqual(envSchema.parse(required));
+  });
+
+  it('refuses half a mail login, and REMINDERS_SECRET equal to JWT_SECRET', () => {
+    const messages = (extra: object) =>
+      envSchema
+        .safeParse({ ...required, ...extra })
+        .error?.issues.map((issue) => issue.message);
+    const half = ['MAIL_USER and MAIL_PASSWORD are set together or not at all'];
+    expect(messages({ MAIL_USER: 'giapha' })).toEqual(half);
+    expect(messages({ MAIL_PASSWORD: 'app-password' })).toEqual(half);
+    expect(
+      messages({ MAIL_USER: 'giapha', MAIL_PASSWORD: 'app-password' }),
+    ).toBeUndefined();
+    expect(messages({ REMINDERS_SECRET: JWT_SECRET })).toEqual([
+      'REMINDERS_SECRET must not be JWT_SECRET',
+    ]);
+    expect(messages({ REMINDERS_SECRET: 'b'.repeat(31) })).toEqual([
+      'REMINDERS_SECRET must be at least 32 bytes',
+    ]);
+  });
 });
