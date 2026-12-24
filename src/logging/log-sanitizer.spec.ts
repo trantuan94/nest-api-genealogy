@@ -109,7 +109,11 @@ describe('log sanitizing', () => {
           DATABASE_URL: 'postgres://u:pw@h/db',
           redis_url: 'redis://:pw@h',
           databaseUrl: 'postgres://u:pw@h/db',
+          JWT_SECRET: 's1',
+          REMINDERS_SECRET: 's2',
+          MAIL_PASSWORD: 'p2',
         },
+        transport: { auth: { user: 'giapha', pass: 'p2' } },
         headers: [
           { Authorization: 'Bearer x', 'Set-Cookie': 's=1', 'x-api-key': 'k' },
         ],
@@ -126,7 +130,11 @@ describe('log sanitizing', () => {
         DATABASE_URL: CENSOR,
         redis_url: CENSOR,
         databaseUrl: CENSOR,
+        JWT_SECRET: CENSOR,
+        REMINDERS_SECRET: CENSOR,
+        MAIL_PASSWORD: CENSOR,
       },
+      transport: { auth: { user: 'giapha', pass: CENSOR } },
       headers: [
         { Authorization: CENSOR, 'Set-Cookie': CENSOR, 'x-api-key': CENSOR },
       ],

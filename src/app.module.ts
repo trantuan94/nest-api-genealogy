@@ -13,8 +13,10 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { MailingModule } from './mail/mailing.module.js';
 import { PendingAccountModule } from './auth/pending-account.guard.js';
 import { PeopleModule } from './people/people.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -39,6 +41,8 @@ import { UsersModule } from './users/users.module.js';
     }),
     HealthModule,
     LoggingModule,
+    // `Mailer` in every module (`src/mail/`).
+    MailingModule,
     // Every route needs a signed-in user unless it is `@Public()`
     // (`src/auth/`). BEFORE AuthorizationModule: its guard sets the user that
     // authorization reads, and the app refuses to start the other way round.
@@ -66,6 +70,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     PeopleModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

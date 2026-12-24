@@ -26,8 +26,12 @@ import type { Bindings, ChildLoggerOptions, Logger } from 'pino';
 
 export const REDACTED_KEYS = [
   'password',
+  'pass',
   'passwordHash',
+  'mailPassword',
   'secret',
+  'jwtSecret',
+  'remindersSecret',
   'token',
   'accessToken',
   'refreshToken',

@@ -15,6 +15,7 @@ const USER_COLUMNS = {
   displayName: users.displayName,
   role: users.role,
   status: users.status,
+  remindersEnabled: users.remindersEnabled,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 };

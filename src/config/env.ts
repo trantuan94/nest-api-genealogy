@@ -8,6 +8,21 @@ const duration = z
     (value) => value as `${number}${'ms' | 's' | 'm' | 'h' | 'd' | 'w'}`,
   );
 
+/** A signing key, `openssl rand -base64 32`: at least 32 bytes. */
+const signingKey = (name: string) =>
+  z.string().refine((secret) => Buffer.byteLength(secret, 'utf8') >= 32, {
+    message: `${name} must be at least 32 bytes`,
+  });
+
+/** An optional variable that may be left blank (`MAIL_USER=`): blank is unset. */
+const blankable = <T extends z.ZodType>(schema: T) =>
+  z
+    .preprocess(
+      (value) => (value === '' ? undefined : value),
+      schema.optional(),
+    )
+    .optional();
+
 /**
  * Every environment variable the service reads, validated once at boot by
  * `ConfigModule` (`validationSchema`): a missing or malformed value stops the
@@ -61,7 +76,7 @@ const origins = z
     ),
   );
 
-export const envSchema = z.object({
+export const envVariables = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
     .default('development'),
@@ -133,11 +148,7 @@ export const envSchema = z.object({
    * bytes (`openssl rand -base64 32`). Never derive it from a shorter secret:
    * tokens would then be signed with a key nobody configured.
    */
-  JWT_SECRET: z
-    .string()
-    .refine((secret) => Buffer.byteLength(secret, 'utf8') >= 32, {
-      message: 'JWT_SECRET must be at least 32 bytes',
-    }),
+  JWT_SECRET: signingKey('JWT_SECRET'),
   /** An access token's lifetime: `15m`, `1h`. Short: it outlives a sign-out. */
   JWT_ACCESS_TTL: duration.default('15m'),
   /** One refresh token's lifetime; each refresh replaces it. */
@@ -147,6 +158,48 @@ export const envSchema = z.object({
   /** Checked on every token when set (`iss`, `aud`). */
   JWT_ISSUER: z.string().min(1).optional(),
   JWT_AUDIENCE: z.string().min(1).optional(),
+
+  /**
+   * The SMTP server giỗ reminders go out through. Unset: no mail is sent
+   * (`LogMailTransport` logs it instead) and reminders stay off; the
+   * application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
+   * else upgrades with STARTTLS, required.
+   */
+  MAIL_HOST: blankable(z.string()),
+  MAIL_PORT: blankable(z.coerce.number().int().min(1).max(65535)),
+  /** Set with `MAIL_PASSWORD`, or neither for a server that asks no login. */
+  MAIL_USER: blankable(z.string()),
+  MAIL_PASSWORD: blankable(z.string()),
+  /** The sender of every mail: `Gia phả <giapha@example.com>`. */
+  MAIL_FROM: blankable(z.string()),
+  /**
+   * Where this API is reached from outside (`https://giapha.example.com`), to
+   * build the links a mail carries. Unset: reminders stay off.
+   */
+  PUBLIC_URL: blankable(
+    z.url({ protocol: /^https?$/ }).transform((url) => url.replace(/\/+$/, '')),
+  ),
+  /**
+   * Signs the one-click unsubscribe link of a reminder: at least 32 bytes,
+   * and refused if equal to `JWT_SECRET`, so neither leaks into the other. Rotating it
+   * breaks the links already sent. Unset: reminders stay off.
+   */
+  REMINDERS_SECRET: blankable(signingKey('REMINDERS_SECRET')),
 });
+
+/**
+ * What the application validates: `envVariables`, and the rules between two
+ * of them. Apart, because Zod refuses `pick` on a schema with refinements,
+ * and `drizzle.config.ts` picks one variable.
+ */
+export const envSchema = envVariables
+  .refine((env) => !env.MAIL_USER === !env.MAIL_PASSWORD, {
+    path: ['MAIL_PASSWORD'],
+    message: 'MAIL_USER and MAIL_PASSWORD are set together or not at all',
+  })
+  .refine((env) => env.REMINDERS_SECRET !== env.JWT_SECRET, {
+    path: ['REMINDERS_SECRET'],
+    message: 'REMINDERS_SECRET must not be JWT_SECRET',
+  });
 
 export type Env = z.infer<typeof envSchema>;

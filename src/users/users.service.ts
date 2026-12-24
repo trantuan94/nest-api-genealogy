@@ -96,6 +96,15 @@ export class UsersService {
     return user;
   }
 
+  /**
+   * Turns the account's giỗ reminders on or off. Nothing else depends on
+   * the value read before: last writer wins, and an unknown account is a
+   * no-op, as an old unsubscribe link of a deleted account must be.
+   */
+  async setReminders(id: string, enabled: boolean): Promise<void> {
+    await this.users.updateById(id, { remindersEnabled: enabled });
+  }
+
   list(query: UserListQuery): Promise<PaginatedResult<User>> {
     const filters: SQL[] = [];
     if (query.role) filters.push(eq(users.role, query.role));

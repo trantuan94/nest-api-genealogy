@@ -9,6 +9,7 @@ describe('toUserResponse', () => {
       displayName: 'An',
       role: 'member',
       status: 'active',
+      remindersEnabled: true,
       createdAt: new Date('2026-12-01T00:00:00Z'),
       updatedAt: new Date('2026-12-02T00:00:00Z'),
       passwordHash: 'scrypt$…',

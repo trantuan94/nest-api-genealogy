@@ -187,4 +187,58 @@ describe('envSchema', () => {
       envSchema.safeParse({ ...required, CORS_ORIGINS: origin }).success,
     ).toBe(false);
   });
+
+  it('leaves mail and reminders unset, trims PUBLIC_URL, and refuses a short REMINDERS_SECRET', () => {
+    const parsed = envSchema.parse(required);
+    expect(parsed.MAIL_HOST).toBeUndefined();
+    expect(parsed.REMINDERS_SECRET).toBeUndefined();
+    expect(
+      envSchema.parse({ ...required, PUBLIC_URL: 'https://giapha.example/' })
+        .PUBLIC_URL,
+    ).toBe('https://giapha.example');
+    expect(
+      envSchema.safeParse({ ...required, PUBLIC_URL: 'ftp://giapha.example' })
+        .success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({ ...required, REMINDERS_SECRET: 'a'.repeat(31) })
+        .success,
+    ).toBe(false);
+    expect(envSchema.parse({ ...required, MAIL_PORT: '465' }).MAIL_PORT).toBe(
+      465,
+    );
+  });
+
+  it('reads a blank mail or reminders variable as unset', () => {
+    const parsed = envSchema.parse({
+      ...required,
+      MAIL_HOST: '',
+      MAIL_PORT: '',
+      MAIL_USER: '',
+      MAIL_PASSWORD: '',
+      MAIL_FROM: '',
+      PUBLIC_URL: '',
+      REMINDERS_SECRET: '',
+    });
+    expect(parsed).toEqual(envSchema.parse(required));
+  });
+
+  it('refuses half a mail login, and REMINDERS_SECRET equal to JWT_SECRET', () => {
+    const messages = (extra: object) =>
+      envSchema
+        .safeParse({ ...required, ...extra })
+        .error?.issues.map((issue) => issue.message);
+    const half = ['MAIL_USER and MAIL_PASSWORD are set together or not at all'];
+    expect(messages({ MAIL_USER: 'giapha' })).toEqual(half);
+    expect(messages({ MAIL_PASSWORD: 'app-password' })).toEqual(half);
+    expect(
+      messages({ MAIL_USER: 'giapha', MAIL_PASSWORD: 'app-password' }),
+    ).toBeUndefined();
+    expect(messages({ REMINDERS_SECRET: JWT_SECRET })).toEqual([
+      'REMINDERS_SECRET must not be JWT_SECRET',
+    ]);
+    expect(messages({ REMINDERS_SECRET: 'b'.repeat(31) })).toEqual([
+      'REMINDERS_SECRET must be at least 32 bytes',
+    ]);
+  });
 });
