@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { boolean, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 import { appSchema } from '../database/app-schema.js';
 import { ROLES } from './roles.js';
 
@@ -38,6 +38,8 @@ export const users = appSchema.table('users', {
   displayName: varchar('display_name', { length: 100 }).notNull(),
   role: userRole('role').notNull().default('member'),
   status: userStatus('status').notNull().default('active'),
+  /** The account asked for giỗ reminders by email; off until it does. */
+  remindersEnabled: boolean('reminders_enabled').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

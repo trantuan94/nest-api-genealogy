@@ -1,0 +1,330 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3c50c6c6-57b7-42b4-90ae-ef76cf925c7a",
+  "prevIds": [
+    "123e9019-65df-4815-ade9-e1610f2cb05c"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "reminder_deliveries"
+      ],
+      "writes": [
+        "s|tbl|app.reminder_deliveries",
+        "n|tbl|app.reminder_deliveries",
+        "e|tbl|app.reminder_deliveries",
+        "n|rel|app.reminder_deliveries",
+        "n|type|app.reminder_deliveries",
+        "n|rel|app.reminder_deliveries_pkey",
+        "n|rel|app.reminder_deliveries_once"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "users",
+        "reminders_enabled"
+      ],
+      "writes": [
+        "s|col|app.users.reminders_enabled",
+        "n|col|app.users.reminders_enabled",
+        "e|col|app.users.reminders_enabled"
+      ],
+      "reads": [
+        "n|tbl|app.users",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "reminder_deliveries",
+        "reminder_deliveries_person_idx"
+      ],
+      "writes": [
+        "s|idx|app.reminder_deliveries_person_idx",
+        "n|idx|app.reminder_deliveries_person_idx",
+        "e|idx|app.reminder_deliveries_person_idx",
+        "n|rel|app.reminder_deliveries_person_idx"
+      ],
+      "reads": [
+        "n|tbl|app.reminder_deliveries",
+        "n|sch|app",
+        "n|col|app.reminder_deliveries.person_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "reminder_deliveries"
+      ],
+      "writes": [
+        "s|fk|app.reminder_deliveries.reminder_deliveries_account_id_users_id_fkey",
+        "n|fk|app.reminder_deliveries.reminder_deliveries_account_id_users_id_fkey",
+        "e|fk|app.reminder_deliveries.reminder_deliveries_account_id_users_id_fkey",
+        "n|con|app.reminder_deliveries.reminder_deliveries_account_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.reminder_deliveries",
+        "n|sch|app",
+        "n|tbl|app.users",
+        "n|sch|app",
+        "n|col|app.reminder_deliveries.account_id",
+        "n|col|app.users.id",
+        "e|uniqueness|app.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "app",
+        "reminder_deliveries"
+      ],
+      "writes": [
+        "s|fk|app.reminder_deliveries.reminder_deliveries_person_id_people_id_fkey",
+        "n|fk|app.reminder_deliveries.reminder_deliveries_person_id_people_id_fkey",
+        "e|fk|app.reminder_deliveries.reminder_deliveries_person_id_people_id_fkey",
+        "n|con|app.reminder_deliveries.reminder_deliveries_person_id_people_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|app.reminder_deliveries",
+        "n|sch|app",
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.reminder_deliveries.person_id",
+        "n|col|app.people.id",
+        "e|uniqueness|app.people.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "reminder_deliveries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "account_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "person_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "occurs_on",
+        "type": "date",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "claimed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "users",
+        "name": "reminders_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "reminder_deliveries_person_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "person_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "reminder_deliveries_account_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "account_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "reminder_deliveries_person_id_people_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "person_id"
+        ],
+        "schemaTo": "app",
+        "tableTo": "people",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "reminder_deliveries_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "reminder_deliveries",
+        "name": "reminder_deliveries_once",
+        "nameExplicit": true,
+        "columns": [
+          "account_id",
+          "person_id",
+          "occurs_on"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

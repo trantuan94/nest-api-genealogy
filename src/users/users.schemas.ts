@@ -38,3 +38,7 @@ export const approveSchema = z.strictObject({
   personId: personIdSchema.optional(),
 });
 export type Approve = z.infer<typeof approveSchema>;
+
+/** Giỗ reminders by email, on or off (`PUT /me/reminders`). */
+export const remindersSchema = z.strictObject({ enabled: z.boolean() });
+export type Reminders = z.infer<typeof remindersSchema>;

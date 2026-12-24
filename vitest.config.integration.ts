@@ -23,6 +23,8 @@ export default defineConfig({
     env: {
       // A signing key for the specs alone, unless one is given.
       JWT_SECRET: 'integration-only-secret-of-at-least-32-bytes',
+      // And for the unsubscribe links of giỗ reminders.
+      REMINDERS_SECRET: 'integration-only-reminders-secret-32-bytes',
       ...fileEnv,
       ...definedOnly(process.env),
     },

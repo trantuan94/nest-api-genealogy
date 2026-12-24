@@ -147,6 +147,38 @@ export const envSchema = z.object({
   /** Checked on every token when set (`iss`, `aud`). */
   JWT_ISSUER: z.string().min(1).optional(),
   JWT_AUDIENCE: z.string().min(1).optional(),
+
+  /**
+   * The SMTP server giỗ reminders go out through. Unset: no mail is sent
+   * (`LogMailTransport` logs it instead) and reminders stay off; the
+   * application still starts. `MAIL_PORT`: 465 is implicit TLS, anything
+   * else upgrades with STARTTLS, required.
+   */
+  MAIL_HOST: z.string().min(1).optional(),
+  MAIL_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  MAIL_USER: z.string().min(1).optional(),
+  MAIL_PASSWORD: z.string().min(1).optional(),
+  /** The sender of every mail: `Gia phả <giapha@example.com>`. */
+  MAIL_FROM: z.string().min(1).optional(),
+  /**
+   * Where this API is reached from outside (`https://giapha.example.com`), to
+   * build the links a mail carries. Unset: reminders stay off.
+   */
+  PUBLIC_URL: z
+    .url({ protocol: /^https?$/ })
+    .transform((url) => url.replace(/\/+$/, ''))
+    .optional(),
+  /**
+   * Signs the one-click unsubscribe link of a reminder: at least 32 bytes,
+   * and not `JWT_SECRET`, so neither leaks into the other. Rotating it
+   * breaks the links already sent. Unset: reminders stay off.
+   */
+  REMINDERS_SECRET: z
+    .string()
+    .refine((secret) => Buffer.byteLength(secret, 'utf8') >= 32, {
+      message: 'REMINDERS_SECRET must be at least 32 bytes',
+    })
+    .optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

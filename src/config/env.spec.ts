@@ -187,4 +187,25 @@ describe('envSchema', () => {
       envSchema.safeParse({ ...required, CORS_ORIGINS: origin }).success,
     ).toBe(false);
   });
+
+  it('leaves mail and reminders unset, trims PUBLIC_URL, and refuses a short REMINDERS_SECRET', () => {
+    const parsed = envSchema.parse(required);
+    expect(parsed.MAIL_HOST).toBeUndefined();
+    expect(parsed.REMINDERS_SECRET).toBeUndefined();
+    expect(
+      envSchema.parse({ ...required, PUBLIC_URL: 'https://giapha.example/' })
+        .PUBLIC_URL,
+    ).toBe('https://giapha.example');
+    expect(
+      envSchema.safeParse({ ...required, PUBLIC_URL: 'ftp://giapha.example' })
+        .success,
+    ).toBe(false);
+    expect(
+      envSchema.safeParse({ ...required, REMINDERS_SECRET: 'a'.repeat(31) })
+        .success,
+    ).toBe(false);
+    expect(envSchema.parse({ ...required, MAIL_PORT: '465' }).MAIL_PORT).toBe(
+      465,
+    );
+  });
 });

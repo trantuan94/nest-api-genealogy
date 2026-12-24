@@ -4,6 +4,7 @@ import { CacheModule } from '@nestjs/cache-manager';
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_PIPE } from '@nestjs/core';
+import { MailModule } from '@nestjs/mail';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { authenticationOptionsFor } from './auth/authentication-options.js';
@@ -13,8 +14,10 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { mailOptionsFor } from './mail/mail-options.js';
 import { PendingAccountModule } from './auth/pending-account.guard.js';
 import { PeopleModule } from './people/people.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -39,6 +42,19 @@ import { UsersModule } from './users/users.module.js';
     }),
     HealthModule,
     LoggingModule,
+    // `Mailer` in every module: SMTP when `MAIL_HOST` is set, else a transport
+    // that only logs (`src/mail/mail-options.ts`).
+    MailModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        mailOptionsFor({
+          MAIL_HOST: config.get('MAIL_HOST', { infer: true }),
+          MAIL_PORT: config.get('MAIL_PORT', { infer: true }),
+          MAIL_USER: config.get('MAIL_USER', { infer: true }),
+          MAIL_PASSWORD: config.get('MAIL_PASSWORD', { infer: true }),
+          MAIL_FROM: config.get('MAIL_FROM', { infer: true }),
+        }),
+    }),
     // Every route needs a signed-in user unless it is `@Public()`
     // (`src/auth/`). BEFORE AuthorizationModule: its guard sets the user that
     // authorization reads, and the app refuses to start the other way round.
@@ -66,6 +82,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     PeopleModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

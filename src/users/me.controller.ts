@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Put } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -12,6 +12,8 @@ import {
 import { PeopleService } from '../people/people.service.js';
 import { FULL_VIEW, toPersonResponse } from '../people/person-response.js';
 import type { User } from './user.js';
+import { type Reminders, remindersSchema } from './users.schemas.js';
+import { UsersService } from './users.service.js';
 
 /**
  * The signed-in account's own person of the tree (*Linked account*). Any
@@ -25,7 +27,35 @@ export class MeController {
   constructor(
     private readonly people: PeopleService,
     private readonly kinships: KinshipService,
+    private readonly users: UsersService,
   ) {}
+
+  /**
+   * Whether you get giỗ reminders by email
+   *
+   * @remarks Off until you turn it on. Any account may: one linked to no
+   * person is reminded of nothing until it is linked.
+   */
+  @Get('reminders')
+  reminders(@CurrentUser() user: User): Reminders {
+    return { enabled: user.remindersEnabled };
+  }
+
+  /**
+   * Turn giỗ reminders on or off
+   *
+   * @remarks You are reminded of the giỗ of your ancestors (and, for a
+   * dâu or rể, your spouse's) a few days ahead, in one mail. Every mail
+   * carries a link that turns them off again.
+   */
+  @Put('reminders')
+  async setReminders(
+    @CurrentUser() user: User,
+    @Body({ schema: remindersSchema }) body: Reminders,
+  ): Promise<Reminders> {
+    await this.users.setReminders(user.id, body.enabled);
+    return { enabled: body.enabled };
+  }
 
   /** Your person, whereabouts included */
   @Get('person')

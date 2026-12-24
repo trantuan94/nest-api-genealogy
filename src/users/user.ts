@@ -8,6 +8,8 @@ export interface User {
   displayName: string;
   role: Role;
   status: UserStatus;
+  /** Asked for giỗ reminders by email (`PUT /me/reminders`). */
+  remindersEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
