@@ -17,10 +17,13 @@ import { AnniversariesService } from '../events/anniversaries.service.js';
 import { EventsController } from '../events/events.controller.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { EventsService } from '../events/events.service.js';
+import { KinshipController } from '../kinship/kinship.controller.js';
+import { KinshipService } from '../kinship/kinship.service.js';
 
 /**
  * The people of the tree, its shape — unions, children, generations — and
- * what happened to them: events, and the giỗ they bring; and its branches.
+ * what happened to them: events, and the giỗ they bring; its branches; and
+ * what its people call each other.
  */
 @Module({
   imports: [RevisionsModule],
@@ -31,6 +34,7 @@ import { EventsService } from '../events/events.service.js';
     EventsController,
     AnniversariesController,
     BranchesController,
+    KinshipController,
   ],
   providers: [
     PeopleRepository,
@@ -44,7 +48,8 @@ import { EventsService } from '../events/events.service.js';
     AnniversariesService,
     BranchesRepository,
     BranchesService,
+    KinshipService,
   ],
-  exports: [PeopleService, PersonPolicy],
+  exports: [PeopleService, PersonPolicy, KinshipService],
 })
 export class PeopleModule {}

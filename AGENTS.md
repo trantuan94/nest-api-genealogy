@@ -112,6 +112,14 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - **A founder is a lineage member in the tree** (400), founds one branch (409, unique index), and while the branch stands cannot be deleted or moved out of the lineage (409, `PeopleService`). Founding takes the founder's row lock, the lock those person writes take, so neither can slip past the other.
 - Tests: `src/branches/branch-membership.spec.ts`; `test/branches.integration.spec.ts` (nesting, the filter and `branchId`, the founder rules, a branch founded as its founder is deleted).
 
+## Kinship
+
+- `GET /people/:id/kinship/:otherId` (`KinshipController`, `PersonPolicy.read`) and `GET /me/kinship/:otherId` (from one's own person, 409 `ACCOUNT_NOT_LINKED`): `{ term, reciprocalTerm, ambiguous, generationDelta, path: [{ personId, relation, adopted? }], description, otherPaths ≤ 3 }`. `term` is what the first calls the second. 400 for one person twice, 404 unless both are live; two people the tree does not connect within one marriage get null terms and an empty path (`UNRELATED`).
+- **Computed by one pure function** ([ADR-0006](./docs/adr/0006-kinship-terms-follow-the-northern-convention.md)), `kinshipBetween` (`src/kinship/kinship.ts`), over the live tree `KinshipService` loads (people, unions with `order`, children with `birthOrder`, birth events) — a deleted person is neither an end nor passed through. Table-driven spec on a four-generation clan: `src/kinship/kinship.spec.ts`; `test/kinship.integration.spec.ts` for the loader and the routes.
+- **Paths**: every chain of line parents (birth, adoption) up from each person; a blood path is a pair of chains meeting only at the apex (the couple atop full siblings is one path). Blood when there is any, else by marriage — one marriage at either end, the spouse's relatives called as the spouse calls them, plus thông gia. Then fewest steps, then the nearest apex.
+- **Seniority** (`seniority`, *vai vế*): birth order within one union, then `compareBirths` (two exact days, or two exact years of one calendar), then the order of one husband's unions. Unknown seniority or gender gives the combined form (`bác/chú`) and `ambiguous`. Half-siblings are children of one parent by two unions; the description says `cùng cha khác mẹ`.
+- **Reach**: terms when the apex is at most `MAX_COLLATERAL_DEPTH` (4) above each person, a direct ancestor at any depth (`tổ đời thứ N`, `cháu đời thứ N` past chít); a step relation gets its direct terms only (bố dượng, mẹ kế, con riêng).
+
 ## Rate limits
 
 `@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.

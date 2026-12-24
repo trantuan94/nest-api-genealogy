@@ -54,6 +54,14 @@ _Avoid_: timestamp, converted date
 **Giỗ** (_death anniversary_):
 The day a Person's death is remembered each year: the lunar day they died, in the regular month even if they died in a leap one, on the 29th when the month has no 30th. Only a death known to the day has one.
 
+**Kinship term** (_xưng hô_):
+What one Person calls another, by the Northern convention: bố, ông nội, bác, chú, cô, cậu, dì, anh họ, con dâu, thông gia… Named only up to four Generations above either Person, for blood kin, and through one marriage; past that the two are still related, without a word for it. An adoption counts as birth; a step relation has its direct terms only.
+_Avoid_: relationship, title
+
+**Vai vế**:
+The seniority of a line: a collateral relative's Kinship term follows whose line is senior, not who is older. The children of a couple rank by their birth order, then their births, then the first wife's before a later wife's; the descendants of the senior one are anh and chị, and its elders bác, to the junior line's.
+_Avoid_: age, rank
+
 **Deleted person**:
 A Person taken out of the tree but kept, with their history, until an admin restores them.
 
