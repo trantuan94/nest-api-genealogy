@@ -33,6 +33,9 @@ import {
  */
 export const MAX_RESET_MAILS = 3;
 
+/** The same, with the links a new password has killed since. */
+export const MAX_RESET_MAILS_IN_ALL = 6;
+
 /**
  * "Forgot your password?" (GLOSSARY.md → *Password reset*, ADR-0008) over
  * `@nestjs/authentication`'s `PasswordResetService`, which owns the links:
@@ -121,7 +124,7 @@ export class PasswordResets
   async send({ userId, email, url }: PasswordResetLink): Promise<void> {
     const token = new URL(url).searchParams.get('token')!;
     const kept = await this.tokens.keepWithin(
-      MAX_RESET_MAILS,
+      { live: MAX_RESET_MAILS, total: MAX_RESET_MAILS_IN_ALL },
       userId,
       token,
       'password-reset',

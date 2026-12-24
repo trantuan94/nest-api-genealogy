@@ -7,7 +7,7 @@ import {
   type EmailTokenStore,
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, lte, sql } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
 import { advisoryXactLock } from '../database/pg-locks.js';
 import { emailTokens } from './email-tokens.table.js';
@@ -68,32 +68,32 @@ export class DrizzleEmailTokenStore implements EmailTokenStore {
   }
 
   /**
-   * Whether a token just saved is within the account's `max` live ones; one
-   * that is not is dropped. A token for a password since replaced is dead, and
-   * must not keep the owner from a link that works. Under a lock, so concurrent
-   * requests cannot each see room, nor each make way for the other.
+   * Whether a token just saved is within the account's limits; one that is not
+   * is dropped. `live` counts those for the current password: one a new
+   * password has killed must not keep the owner from a link that works.
+   * `total` counts the dead too, or changing the password over and over would
+   * send mail without end. Under a lock, so concurrent requests cannot each
+   * see room, nor each make way for the other.
    */
   async keepWithin(
-    max: number,
+    max: { live: number; total: number },
     userId: string,
     token: string,
     purpose: EmailTokenPurpose,
   ): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       await advisoryXactLock(tx, `email-tokens:user:${userId}`);
-      const [saved] = await tx
-        .select({ fingerprint: emailTokens.fingerprint })
+      const kept = await tx
+        .select({ id: emailTokens.id, fingerprint: emailTokens.fingerprint })
         .from(emailTokens)
-        .where(eq(emailTokens.id, idOf(token)));
-      const live = await tx.$count(
-        emailTokens,
-        and(
-          eq(emailTokens.userId, userId),
-          eq(emailTokens.purpose, purpose),
-          sql`${emailTokens.fingerprint} is not distinct from ${saved?.fingerprint ?? null}`,
-        ),
+        .where(
+          and(eq(emailTokens.userId, userId), eq(emailTokens.purpose, purpose)),
+        );
+      const saved = kept.find(({ id }) => id === idOf(token));
+      const live = kept.filter(
+        ({ fingerprint }) => fingerprint === saved?.fingerprint,
       );
-      if (live <= max) return true;
+      if (live.length <= max.live && kept.length <= max.total) return true;
       await tx.delete(emailTokens).where(eq(emailTokens.id, idOf(token)));
       return false;
     });

@@ -15,7 +15,10 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { Database } from '../src/database/database.js';
 import { CredentialsService } from '../src/auth/credentials.service.js';
-import { MAX_RESET_MAILS } from '../src/auth/password-resets.service.js';
+import {
+  MAX_RESET_MAILS,
+  MAX_RESET_MAILS_IN_ALL,
+} from '../src/auth/password-resets.service.js';
 
 /**
  * Resetting a password by email on a real PostgreSQL, its mail kept in
@@ -221,6 +224,25 @@ describe('Password reset (integration)', () => {
     expect(await liveTokens()).toBe(MAX_RESET_MAILS);
     // Those that went out all work.
     await reset(tokenOf(mailbox.mails[0]!.link('/reset-password'))).expect(204);
+  });
+
+  it('stops the mails to an account whose password keeps changing', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const changes = MAX_RESET_MAILS_IN_ALL / MAX_RESET_MAILS + 1;
+    for (let change = 0; change < changes; change++) {
+      await Promise.all(Array.from({ length: MAX_RESET_MAILS }, () => ask()));
+      await quiet();
+      const { accessToken } = await tokensOf(`${OLD}${change || ''}`);
+      await http()
+        .patch('/auth/me/password')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({
+          currentPassword: `${OLD}${change || ''}`,
+          newPassword: `${OLD}${change + 1}`,
+        })
+        .expect(204);
+    }
+    expect(mailbox.mails).toHaveLength(MAX_RESET_MAILS_IN_ALL);
   });
 
   it('counts no link a new password has killed', async () => {
