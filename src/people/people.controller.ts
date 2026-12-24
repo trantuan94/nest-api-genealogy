@@ -108,7 +108,9 @@ export class PeopleController {
    *
    * @remarks Newest first. Each entry has the person as an editor saw it
    * before and after the change, without `address` and `contact` for a
-   * member while the person lives. A deleted person's history is an admin's.
+   * member while the person lives, and without `accountId` or `actor` for a
+   * member ever: an actor may be the person's own account. A deleted
+   * person's history is an admin's.
    */
   @Can(PersonPolicy, 'read')
   @Get(':id/history')
@@ -128,7 +130,9 @@ export class PeopleController {
       data: page.data.map((revision) => ({
         id: revision.id,
         action: revision.action,
-        actor: revision.actor,
+        // Who changed a person may be its linked account (`PATCH
+        // /me/person`), so the actor is as hidden as `accountId` is.
+        ...(visible.account ? { actor: revision.actor } : {}),
         requestId: revision.requestId,
         before: revision.before && withoutHidden(revision.before, visible),
         after: revision.after && withoutHidden(revision.after, visible),
