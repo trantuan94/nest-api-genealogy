@@ -36,9 +36,11 @@ export interface SheetEvent {
   place: string | null;
 }
 
-/** One row as read: every cell well formed, no code looked up yet. */
+/** One row as read, no code looked up yet. */
 export interface SheetPerson {
   row: number;
+  /** The columns whose cell is wrong: here they say what a blank one would. */
+  misread: ReadonlySet<ColumnKey>;
   code: string;
   surname: string;
   names: {
@@ -230,7 +232,7 @@ const readRow = (
   row: number,
   fail: (key: ColumnKey, message: string) => void,
   warn: (key: ColumnKey, message: string) => void,
-): SheetPerson => {
+): Omit<SheetPerson, 'misread'> => {
   const code = read.required('code');
   const given = read.required('name');
   const han = read.text('han');
@@ -284,12 +286,12 @@ const readRow = (
   const birthOrder = read.count('birthOrder', MAX_BIRTH_ORDER);
   const spouseOf = read.text('spouseOf');
   const spouseOrder = read.count('spouseOrder', MAX_UNION_ORDER);
-  if (father === null && mother === null) {
+  if (!read.has('father') && !read.has('mother')) {
     for (const key of ['relation', 'birthOrder'] as const) {
       if (read.has(key)) fail(key, 'Chỉ ghi khi có Cha hoặc Mẹ');
     }
   }
-  if (spouseOf === null && read.has('spouseOrder')) {
+  if (!read.has('spouseOf') && read.has('spouseOrder')) {
     fail('spouseOrder', 'Chỉ ghi khi có "Vợ/chồng của"');
   }
 
@@ -362,13 +364,18 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
     const noteIn = (notes: RowNote[]) => (key: ColumnKey, message: string) => {
       notes.push({ row, code, column: headerOf(key), message });
     };
-    const fail = noteIn(errors);
-    return readRow(
+    const misread = new Set<ColumnKey>();
+    const fail = (key: ColumnKey, message: string) => {
+      noteIn(errors)(key, message);
+      misread.add(key);
+    };
+    const person = readRow(
       new RowReader(cells, at, now, fail),
       row,
       fail,
       noteIn(warnings),
     );
+    return { ...person, misread };
   });
   const recorded = filled.flatMap(({ cells, row }) => {
     const code = codeOf(cells);

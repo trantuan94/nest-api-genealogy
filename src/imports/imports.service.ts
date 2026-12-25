@@ -259,7 +259,6 @@ export class ImportsService {
     const plan = planImport({
       rows: reading.people,
       recorded: reading.recorded,
-      isMisread: reading.errors.length > 0,
       exported,
       tree,
       newId,

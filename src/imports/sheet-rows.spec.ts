@@ -125,6 +125,17 @@ describe('readSheetRows', () => {
     );
   });
 
+  it('does not call a cell it could not read blank', () => {
+    const { people, errors } = read({
+      father: true,
+      birthOrder: 1,
+      spouseOf: true,
+      spouseOrder: 1,
+    });
+    expect(errors.map(({ column }) => column)).toEqual(['Cha', 'Vợ/chồng của']);
+    expect(people[0]!.misread).toEqual(new Set(['father', 'spouseOf']));
+  });
+
   it.each<[Partial<Record<ColumnKey, Cell>>, boolean]>([
     [{}, true],
     [{ dead: 'không' }, true],

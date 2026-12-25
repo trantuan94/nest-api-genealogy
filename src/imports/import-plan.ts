@@ -16,6 +16,7 @@ import {
   suggestPartnerLineage,
 } from '../tree/generations.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
+import { findLoops } from './loops.js';
 import { type ColumnKey, headerOf, normalized } from './sheet-columns.js';
 import type {
   RecordedRow,
@@ -94,6 +95,23 @@ export interface ImportPlan {
 
 const LONG_AGO_YEARS = 100;
 
+/** The columns that decide a person's generation. */
+const PLACING_COLUMNS = [
+  'father',
+  'mother',
+  'relation',
+  'spouseOf',
+  'generation',
+] as const satisfies ColumnKey[];
+
+/** The columns that say how people are related, and in which order. */
+const LINK_COLUMNS = [
+  ...PLACING_COLUMNS,
+  'code',
+  'birthOrder',
+  'spouseOrder',
+] as const satisfies ColumnKey[];
+
 const fullNameOfRow = (row: SheetPerson) =>
   `${row.surname} ${row.names.find((name) => name.isPrimary)!.value}`;
 
@@ -126,8 +144,6 @@ export const planImport = (input: {
   recorded?: RecordedRow[];
   /** Those people as the export writes them now, by their number. */
   exported?: Map<number, Partial<Record<ColumnKey, string>>>;
-  /** Cells of the file could not be read, so what they said is missing. */
-  isMisread?: boolean;
   tree: CurrentTree;
   newId: () => string;
   now: Date;
@@ -154,29 +170,39 @@ class Planner {
   private readonly unions: UnionShape[] = [];
   private readonly children: ChildLink[] = [];
   private readonly lineages = new Map<string, Lineage>();
-  /** Every cell was read, every code led somewhere, nobody loops. */
-  private isWhole = true;
+  /** The cells that cannot be relied on: misread, or leading nowhere. */
+  private readonly wrong = new Map<SheetPerson, Set<ColumnKey>>();
+  /** The codes of more than one row: whom they mean is not known. */
+  private readonly repeated = new Set<string>();
+  /** Those who are their own ancestor. */
+  private readonly looped = new Set<string>();
 
   constructor(private readonly input: Parameters<typeof planImport>[0]) {
     const { people, unions } = input.tree;
     this.members = new Map(people.map((person) => [person.id, person]));
     this.byNumber = new Map(people.map((person) => [person.number, person]));
     for (const union of unions) this.addToIndex(union);
+    for (const sheet of input.rows) {
+      this.wrong.set(sheet, new Set(sheet.misread));
+    }
   }
 
   plan(): ImportPlan {
     this.readCodes();
     this.lookUpRelatives();
     this.refuseLoops();
-    this.isWhole = this.errors.length === 0 && !this.input.isMisread;
+    // Every error so far is of a code or a parent, so of a link.
+    const areLinksWhole =
+      this.errors.length === 0 &&
+      !this.input.rows.some((sheet) => this.isWrong(sheet, ...LINK_COLUMNS));
     // The rest is checked all the same, so that every error is told at once.
-    // But what a wrong cell meant to say is missing: what is merely likely, or
-    // not known, may only come of that, and is not told.
+    // But a link that is wrong may have meant anyone: what is merely likely of
+    // how people are related may only come of that, and is not told.
     const told = this.warnings.length;
     this.makeUnions();
     const people = this.placePeople();
     this.checkBirthOrders();
-    if (!this.isWhole) this.warnings.length = told;
+    if (!areLinksWhole) this.warnings.length = told;
     this.checkLiving();
     return this.result(people);
   }
@@ -222,6 +248,17 @@ class Planner {
 
   private fail(sheet: SheetPerson, column: ColumnKey | null, message: string) {
     this.note(this.errors, sheet, column, message);
+    if (column) this.distrust(sheet, column);
+  }
+
+  private distrust(sheet: SheetPerson, column: ColumnKey) {
+    this.wrong.get(sheet)!.add(column);
+  }
+
+  /** Whether any of these cells of the row cannot be relied on. */
+  private isWrong(sheet: SheetPerson, ...columns: ColumnKey[]): boolean {
+    const wrong = this.wrong.get(sheet)!;
+    return columns.some((column) => wrong.has(column));
   }
 
   private warn(sheet: SheetPerson, column: ColumnKey | null, message: string) {
@@ -233,18 +270,19 @@ class Planner {
   private readCodes() {
     for (const row of this.input.recorded ?? []) this.skip(row);
     for (const sheet of this.input.rows) {
+      const someone = { id: this.input.newId(), sheet };
+      this.added.push(someone);
+      this.byId.set(someone.id, someone);
       // Blank: the reader has already said so.
       if (sheet.code === '') continue;
       const key = normalized(sheet.code);
       const other = this.byCode.get(key);
       if (other) {
         this.fail(sheet, 'code', `Mã này đã dùng ở dòng ${other.sheet!.row}`);
-        continue;
+        this.repeated.add(key);
+      } else {
+        this.byCode.set(key, someone);
       }
-      const someone = { id: this.input.newId(), sheet };
-      this.added.push(someone);
-      this.byCode.set(key, someone);
-      this.byId.set(someone.id, someone);
     }
   }
 
@@ -301,7 +339,12 @@ class Planner {
       if (problem) this.fail(sheet, column, problem);
       return member && { id: member.id, member };
     }
-    const found = this.byCode.get(normalized(code));
+    const key = normalized(code);
+    if (this.repeated.has(key)) {
+      this.distrust(sheet, column);
+      return undefined;
+    }
+    const found = this.byCode.get(key);
     if (!found) this.fail(sheet, column, `Không có dòng nào mang mã ${code}`);
     return found;
   }
@@ -314,14 +357,18 @@ class Planner {
         this.fail(sheet, column, 'Là chính người này');
         return undefined;
       };
+      const isOneParent =
+        sheet.father !== null &&
+        sheet.mother !== null &&
+        normalized(sheet.father) === normalized(sheet.mother);
       const father = another('father');
-      const mother = another('mother');
+      const mother = isOneParent ? undefined : another('mother');
       const spouse = another('spouseOf');
       if (father) {
         this.fatherOf.set(id, father);
         this.settleGender(sheet, father, 'father');
       }
-      if (mother && mother.id === father?.id) {
+      if (isOneParent) {
         this.fail(sheet, 'mother', 'Cha và Mẹ là cùng một người');
       } else if (mother) {
         this.motherOf.set(id, mother);
@@ -363,7 +410,7 @@ class Planner {
       return;
     }
     this.genders.set(parent.id, gender);
-    if (parent.sheet) {
+    if (parent.sheet && !this.isWrong(parent.sheet, 'gender')) {
       this.warn(
         parent.sheet,
         'gender',
@@ -389,32 +436,24 @@ class Planner {
    * the tree's gain no parent here.
    */
   private refuseLoops() {
-    const done = new Set<string>();
-    const path: Someone[] = [];
-    const visit = (someone: Someone) => {
-      path.push(someone);
-      for (const parents of [this.fatherOf, this.motherOf]) {
-        const parent = parents.get(someone.id);
-        if (!parent?.sheet || done.has(parent.id)) continue;
-        const start = path.findIndex(({ id }) => id === parent.id);
-        if (start === -1) {
-          visit(parent);
-          continue;
-        }
-        const [first, ...others] = path
-          .slice(start)
-          .map(({ sheet }) => sheet!)
-          .sort((a, b) => a.row - b.row);
-        this.fail(
-          first!,
-          null,
-          `Người này là tổ tiên của chính mình, qua dòng ${others.map(({ row }) => row).join(', ')}: xem lại cột Cha và Mẹ`,
-        );
-      }
-      path.pop();
-      done.add(someone.id);
-    };
-    for (const someone of this.added) if (!done.has(someone.id)) visit(someone);
+    const loops = findLoops(
+      this.added.map(({ id }) => id),
+      (id) =>
+        [this.fatherOf.get(id), this.motherOf.get(id)].flatMap((parent) =>
+          parent?.sheet ? [parent.id] : [],
+        ),
+    );
+    for (const loop of loops) {
+      for (const id of loop) this.looped.add(id);
+      const [first, ...others] = loop
+        .map((id) => this.byId.get(id)!.sheet!)
+        .sort((a, b) => a.row - b.row);
+      this.fail(
+        first!,
+        null,
+        `Người này là tổ tiên của chính mình, qua dòng ${others.map(({ row }) => row).join(', ')}: xem lại cột Cha và Mẹ`,
+      );
+    }
   }
 
   // --- Unions ------------------------------------------------------------
@@ -553,6 +592,7 @@ class Planner {
       unions: [...this.input.tree.unions, ...this.unions],
       children: [...this.input.tree.children, ...this.children],
     });
+    const unsure = this.findUnsure(generationOf);
     for (const person of people) {
       const generation = generationOf.get(person.id) ?? null;
       const { sheet } = person;
@@ -563,7 +603,7 @@ class Planner {
         !roots.has(person.id) &&
         sheet.generation !== null &&
         sheet.generation !== generation &&
-        (generation !== null || this.isWhole)
+        !unsure.has(person.id)
       ) {
         this.fail(
           sheet,
@@ -578,40 +618,54 @@ class Planner {
     return people;
   }
 
+  /** Asks relative after relative in a loop: a line may be thousands long. */
   private lineageOf(someone: Someone): Lineage {
-    if (someone.member) return someone.member.lineage;
-    const known = this.lineages.get(someone.id);
+    const knownOf = ({ id, member }: Someone) =>
+      member?.lineage ?? this.lineages.get(id);
+    const known = knownOf(someone);
     if (known) return known;
-    // Holds while its relatives are asked, should they lead back here.
-    this.lineages.set(someone.id, 'out');
-    const lineage = this.findLineage(someone.id, someone.sheet);
-    this.lineages.set(someone.id, lineage);
-    return lineage;
+    const start = ({ id, sheet }: Someone) => {
+      // Holds while its relatives are asked, should they lead back here.
+      this.lineages.set(id, 'out');
+      return { id, steps: this.findLineage(id, sheet!) };
+    };
+    const asking = [start(someone)];
+    let answer: Lineage = 'out';
+    while (asking.length > 0) {
+      const { id, steps } = asking.at(-1)!;
+      const { done, value } = steps.next(answer);
+      if (done) {
+        this.lineages.set(id, value);
+        answer = value;
+        asking.pop();
+        continue;
+      }
+      const relative = knownOf(value);
+      if (relative) answer = relative;
+      else asking.push(start(value));
+    }
+    return answer;
   }
 
-  private findLineage(id: string, sheet: SheetPerson): Lineage {
-    const parents = [this.fatherOf.get(id), this.motherOf.get(id)].filter(
-      (parent) => parent !== undefined,
-    );
+  /** Yields each relative whose lineage it needs, and is given it. */
+  private *findLineage(
+    id: string,
+    sheet: SheetPerson,
+  ): Generator<Someone, Lineage, Lineage> {
+    const parents = this.parentsOf(id);
     const spouse = this.spouseOf.get(id);
-    const bySpouse = () =>
-      suggestPartnerLineage({ lineage: this.lineageOf(spouse!) });
     if (parents.length > 0) {
-      const lineage = suggestChildLineage(
-        parents.map((parent) => ({
-          lineage: this.lineageOf(parent),
-          gender: this.genderOf(parent),
-        })),
-        sheet.relation,
-      );
-      return lineage === 'member' || !spouse ? lineage : bySpouse();
+      const known: { lineage: Lineage; gender: Gender }[] = [];
+      for (const parent of parents) {
+        known.push({ lineage: yield parent, gender: this.genderOf(parent) });
+      }
+      const lineage = suggestChildLineage(known, sheet.relation);
+      if (lineage === 'member' || !spouse) return lineage;
     }
-    if (spouse) return bySpouse();
+    if (spouse) return suggestPartnerLineage({ lineage: yield spouse });
     if (sheet.generation !== null) return 'member';
     const partner = this.partnerPlacing(id);
-    if (partner) {
-      return suggestPartnerLineage({ lineage: this.lineageOf(partner) });
-    }
+    if (partner) return suggestPartnerLineage({ lineage: yield partner });
     if (this.hasChildMarriedIn(id)) {
       this.warn(
         sheet,
@@ -626,6 +680,64 @@ class Planner {
       'Không có cha mẹ, vợ chồng hay đời: được ghi là người trong họ, chưa xếp đời. Nếu là dâu, rể thì ghi "Vợ/chồng của"',
     );
     return 'member';
+  }
+
+  private parentsOf(id: string): Someone[] {
+    return [this.fatherOf.get(id), this.motherOf.get(id)].filter(
+      (parent) => parent !== undefined,
+    );
+  }
+
+  /** Those whose place in the tree decides this person's. */
+  private placedBy(id: string, sheet: SheetPerson): Someone[] {
+    const spouse = this.spouseOf.get(id);
+    const relatives = [...this.parentsOf(id), ...(spouse ? [spouse] : [])];
+    if (relatives.length > 0 || sheet.generation !== null) return relatives;
+    const partner = this.partnerPlacing(id);
+    return partner ? [partner] : [];
+  }
+
+  /**
+   * The people whose generation may be wrong only because a cell is: their
+   * own, or one of a relative who decides it. One relative placed for sure is
+   * enough to tell it by.
+   */
+  private findUnsure(
+    generationOf: Map<string, number | null>,
+  ): ReadonlySet<string> {
+    const unsure = new Set(this.looped);
+    for (const { id, sheet } of this.added) {
+      if (this.isWrong(sheet, ...PLACING_COLUMNS)) unsure.add(id);
+      if (this.isWrong(sheet, 'father', 'mother')) {
+        // The parent it cannot name might have placed the one it does.
+        for (const parent of this.parentsOf(id)) {
+          if (parent.sheet && !this.hasPlace(parent)) unsure.add(parent.id);
+        }
+      }
+    }
+    if (unsure.size === 0) return unsure;
+
+    const decides = new Map<string, { id: string; by: Someone[] }[]>();
+    for (const { id, sheet } of this.added) {
+      const by = this.placedBy(id, sheet);
+      for (const relative of by) {
+        const others = decides.get(relative.id) ?? [];
+        others.push({ id, by });
+        decides.set(relative.id, others);
+      }
+    }
+    // Grows as it is read: a set gives what is added to it meanwhile.
+    for (const relative of unsure) {
+      for (const { id, by } of decides.get(relative) ?? []) {
+        const isTold = by.some(
+          (other) =>
+            !unsure.has(other.id) &&
+            (generationOf.get(other.id) ?? null) !== null,
+        );
+        if (!isTold) unsure.add(id);
+      }
+    }
+    return unsure;
   }
 
   /**
@@ -724,7 +836,7 @@ class Planner {
       if (birth && death && isExactlyBefore(death.date, birth.date)) {
         this.fail(sheet, 'death', 'Mất trước khi sinh');
       }
-      if (!sheet.isLiving) continue;
+      if (!sheet.isLiving || this.isWrong(sheet, 'dead')) continue;
       const born = birth && (birth.date.yearTo ?? birth.date.year);
       if (born !== null && thisYear - born >= LONG_AGO_YEARS) {
         this.warn(
@@ -732,7 +844,12 @@ class Planner {
           'dead',
           `Sinh năm ${born} mà không ghi đã mất: được ghi là còn sống`,
         );
-      } else if (born === null && grandparents.has(id)) {
+      } else if (
+        born === null &&
+        grandparents.has(id) &&
+        !this.looped.has(id) &&
+        !this.isWrong(sheet, 'birth')
+      ) {
         this.warn(
           sheet,
           'dead',
@@ -763,17 +880,20 @@ class Planner {
     >();
     for (const member of this.input.tree.people) {
       if (member.isDeleted) continue;
-      const key = keyOf(
-        member.fullName,
-        fathers.get(member.id),
-        member.birthYear,
-      );
-      if (key) {
+      for (const father of fathers.get(member.id) ?? [undefined]) {
+        const key = keyOf(member.fullName, father, member.birthYear);
+        if (!key) continue;
         seen.set(key, { sameAs: personCodeOf(member.number), sameAsRow: null });
       }
     }
     return this.added.flatMap(({ id, sheet }) => {
       const father = this.fatherOf.get(id);
+      if (
+        this.isWrong(sheet, 'code', 'surname', 'name', 'father', 'birth') ||
+        (father?.sheet && this.isWrong(father.sheet, 'surname', 'name'))
+      ) {
+        return [];
+      }
       const key = keyOf(
         fullNameOfRow(sheet),
         father && this.nameOf(father),
@@ -796,21 +916,28 @@ class Planner {
     });
   }
 
-  private fatherNamesInTree(): Map<string, string> {
+  /** More than one where nobody recorded which parent is the father. */
+  private fatherNamesInTree(): Map<string, string[]> {
     const { unions, children } = this.input.tree;
     const byId = new Map(unions.map((union) => [union.id, union]));
-    const names = new Map<string, string>();
+    const names = new Map<string, string[]>();
     for (const child of children) {
       if (child.relation === 'step' && names.has(child.childId)) continue;
       const union = byId.get(child.unionId);
       const partners = [union?.partnerAId, union?.partnerBId].flatMap(
         (id) => (id && this.members.get(id)) || [],
       );
-      // One whose gender nobody recorded may be the father the file names.
-      const father =
-        partners.find(({ gender }) => gender === 'male') ??
-        partners.find(({ gender }) => gender === 'unknown');
-      if (father) names.set(child.childId, father.fullName);
+      const men = partners.filter(({ gender }) => gender === 'male');
+      const fathers =
+        men.length > 0
+          ? men
+          : partners.filter(({ gender }) => gender === 'unknown');
+      if (fathers.length > 0) {
+        names.set(
+          child.childId,
+          fathers.map(({ fullName }) => fullName),
+        );
+      }
     }
     return names;
   }
