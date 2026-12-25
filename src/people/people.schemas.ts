@@ -103,6 +103,7 @@ const pageFields = {
 
 export const listPeopleSchema = z.strictObject({
   ...pageFields,
+  /** A name, with or without the surname, or a code (`P12`). */
   searchKey: z.string().trim().max(100).optional(),
   generation: z.coerce.number().pipe(generationSchema).optional(),
   lineage: z.enum(LINEAGES).optional(),

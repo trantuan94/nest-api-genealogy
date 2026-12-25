@@ -1,0 +1,90 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e25309c9-5234-4767-aabc-fc1e0f82bead",
+  "prevIds": [
+    "b32215ef-e06f-4644-97fb-0ebc45cdb5bd"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "people",
+        "number"
+      ],
+      "writes": [
+        "s|col|app.people.number",
+        "n|col|app.people.number",
+        "e|col|app.people.number"
+      ],
+      "reads": [
+        "n|tbl|app.people",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "app",
+        "people"
+      ],
+      "writes": [
+        "s|uq|app.people.people_number_unique",
+        "n|uq|app.people.people_number_unique",
+        "e|uq|app.people.people_number_unique",
+        "n|con|app.people.people_number_unique",
+        "n|rel|app.people_number_unique"
+      ],
+      "reads": [
+        "n|tbl|app.people",
+        "n|sch|app",
+        "n|col|app.people.number"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "people",
+        "name": "number",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "always",
+          "name": "people_number_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "2147483647",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "people",
+        "name": "people_number_unique",
+        "nameExplicit": true,
+        "columns": [
+          "number"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

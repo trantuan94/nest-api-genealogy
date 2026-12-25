@@ -157,7 +157,11 @@ describe('Branches (integration)', () => {
       id: top.body.id,
       parentId: null,
       memberCount: 7,
-      founder: { id: f.root, fullName: 'Nguyễn Tổ' },
+      founder: {
+        id: f.root,
+        code: expect.stringMatching(/^P\d+$/),
+        fullName: 'Nguyễn Tổ',
+      },
     });
     expect(
       body[0].branches.map((b: { id: string; memberCount: number }) => [

@@ -262,6 +262,50 @@ describe('People (integration)', () => {
     }
   });
 
+  it('gives each person a code of their own, which finds them and is never given again', async () => {
+    const editor = await as('editor');
+    const admin = await as('admin');
+    const first = await create(editor.auth);
+    const second = await create(editor.auth);
+    const numberOf = (person: Record<string, unknown>) =>
+      Number(/^P(\d+)$/.exec(person.code as string)?.[1]);
+    expect(numberOf(second)).toBeGreaterThan(numberOf(first));
+
+    const find = async (term: string) => {
+      const { body } = await http()
+        .get('/people')
+        .query({ searchKey: term })
+        .set(editor.auth)
+        .expect(200);
+      return body.data.map((p: { id: string }) => p.id);
+    };
+    expect(await find(first.code as string)).toEqual([first.id]);
+    expect(await find((second.code as string).toLowerCase())).toEqual([
+      second.id,
+    ]);
+    // A bare number is not a code.
+    expect(await find(String(numberOf(first)))).toEqual([]);
+
+    await http().delete(`/people/${second.id}`).set(admin.auth).expect(204);
+    expect(await find(second.code as string)).toEqual([]);
+    const third = await create(editor.auth);
+    expect(numberOf(third)).toBeGreaterThan(numberOf(second));
+
+    await http()
+      .post('/people')
+      .set(editor.auth)
+      .send({ ...AN, code: 'P1' })
+      .expect(400);
+    await http()
+      .patch(`/people/${first.id}`)
+      .set(editor.auth)
+      .send({ code: 'P1' })
+      .expect(400);
+    expect((await revisionsOf(first.id))[0]!.after).toMatchObject({
+      code: first.code,
+    });
+  });
+
   it('lists by generation, filtered by generation and lineage', async () => {
     const editor = await as('editor');
     const person = (surname: string, generation: number, lineage = 'member') =>

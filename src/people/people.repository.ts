@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -16,6 +17,7 @@ import {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import type { PersonName, PersonRow } from './person.js';
+import { personNumberOf } from './person-code.js';
 import { people, personNames } from './people.table.js';
 
 /** Whether a person is in the tree, or deleted and awaiting an admin. */
@@ -32,11 +34,13 @@ export class PeopleRepository extends BasePgRepository<typeof people> {
   /**
    * A person matching `term` by any of its names, with or without the
    * surname ("Nguyễn Văn An", "Văn An", "An"), or by a name's Hán
-   * characters. Case-insensitive, `%` and `_` literal.
+   * characters; or the one whose code it is (`P12`). Case-insensitive, `%`
+   * and `_` literal.
    */
-  nameMatches(term: string): SQL {
+  matches(term: string): SQL {
     const pattern = `%${escapeLikePattern(term)}%`;
-    return exists(
+    const number = personNumberOf(term);
+    const byName = exists(
       this.db
         .select({ one: sql`1` })
         .from(personNames)
@@ -48,6 +52,9 @@ export class PeopleRepository extends BasePgRepository<typeof people> {
           ),
         ),
     );
+    return number === undefined
+      ? byName
+      : or(byName, eq(people.number, number))!;
   }
 
   /**

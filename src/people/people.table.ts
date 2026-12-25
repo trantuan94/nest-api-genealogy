@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   smallint,
   text,
   timestamp,
@@ -53,6 +54,14 @@ export const people = appSchema.table(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
+    /**
+     * What the person's code is made of (`personCodeOf`: `P12`): given by the
+     * database, once, and never changed or given again.
+     */
+    number: integer('number')
+      .notNull()
+      .generatedAlwaysAsIdentity()
+      .unique('people_number_unique'),
     surname: varchar('surname', { length: 50 }).notNull(),
     gender: personGender('gender').notNull().default('unknown'),
     lineage: personLineage('lineage').notNull().default('member'),

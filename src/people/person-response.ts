@@ -6,6 +6,7 @@ import {
   type PersonVisibility,
   SENSITIVE_FIELDS,
 } from './person.js';
+import { personCodeOf } from './person-code.js';
 
 /**
  * A person as an editor sees it, without timestamps: what a revision stores
@@ -13,6 +14,7 @@ import {
  */
 export const toPersonSnapshot = (person: Person) => ({
   id: person.id,
+  code: personCodeOf(person.number),
   surname: person.surname,
   fullName: fullNameOf(person),
   gender: person.gender,

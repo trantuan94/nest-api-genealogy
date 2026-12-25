@@ -14,6 +14,7 @@ import { isUniqueViolation } from '../database/pg-errors.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { PeopleService } from '../people/people.service.js';
 import { fullNameOf, type Person } from '../people/person.js';
+import { personCodeOf } from '../people/person-code.js';
 import {
   type ChangeContext,
   type Revision,
@@ -234,4 +235,10 @@ export class BranchesService {
 }
 
 export const founderSummary = (founder: Person | undefined) =>
-  founder ? { id: founder.id, fullName: fullNameOf(founder) } : null;
+  founder
+    ? {
+        id: founder.id,
+        code: personCodeOf(founder.number),
+        fullName: fullNameOf(founder),
+      }
+    : null;

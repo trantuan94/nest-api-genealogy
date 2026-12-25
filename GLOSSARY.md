@@ -12,6 +12,10 @@ _Avoid_: lineage, family, tree (as a synonym)
 Anyone recorded in the Clan's tree, living or dead, of the Clan or married into it.
 _Avoid_: member (that is an account's role), individual, relative
 
+**Code** (_mã số_):
+The short name a Person is known by on paper and in files, such as P12: given once, never changed, and never given to another Person.
+_Avoid_: id, number
+
 **Lineage**:
 How a Person stands to the Clan: _member_ (of its line), _spouse_ (married into it), or _out_ (descended from it through a daughter, so of another clan's line).
 _Avoid_: bloodline, side
