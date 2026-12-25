@@ -84,6 +84,42 @@ describe('readPeopleSheet', () => {
     await expect(readPeopleSheet(file)).rejects.toThrow(/quá xa/);
   }, 30_000);
 
+  it('counts a text for every cell that repeats it', async () => {
+    const text = 'x'.repeat(30_000);
+    const file = await workbook([
+      ['Gia phả', Array.from({ length: 700 }, () => [text])],
+    ]);
+    expect(file.length).toBeLessThan(1024 * 1024);
+    await expect(readPeopleSheet(file)).rejects.toThrow(/quá lớn/);
+  });
+
+  it('reads one file at a time', async () => {
+    const file = await workbook([['Gia phả', [['Mã']]]]);
+    const settled: string[] = [];
+    await Promise.all([
+      readPeopleSheet(file).then(() => settled.push('first')),
+      // Refused at once, were it not waiting for the first.
+      readPeopleSheet(Buffer.from('Mã')).catch(() => settled.push('second')),
+    ]);
+    expect(settled).toEqual(['first', 'second']);
+  });
+
+  it('turns away files past the fifth waiting', async () => {
+    const file = await workbook([['Gia phả', [['Mã']]]]);
+    const broken = Buffer.from('Mã');
+    const results = await Promise.allSettled(
+      [broken, file, file, file, file, file, file].map(readPeopleSheet),
+    );
+    expect(results.map(({ status }) => status)).toEqual([
+      'rejected',
+      ...Array<string>(4).fill('fulfilled'),
+      'rejected',
+      'rejected',
+    ]);
+    expect(results.at(-1)).toMatchObject({ reason: { status: 503 } });
+    await expect(readPeopleSheet(file)).resolves.toEqual([['Mã']]);
+  });
+
   it('counts a stored part by what it takes, not by what it declares', async () => {
     const parts = unzipSync(await workbook([['Gia phả', [['Mã']]]]));
     parts['xl/media/a.bin'] = new Uint8Array(61 * 1024 * 1024);

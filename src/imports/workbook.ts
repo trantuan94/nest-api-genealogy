@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { strFromU8, unzipSync } from 'fflate';
 import { PEOPLE_SHEET } from './sheet-columns.js';
 
@@ -19,6 +20,13 @@ const MAX_COLUMN = 100;
 /** What reading one file may take: the memory of its thread, and its time. */
 const READER_HEAP_MB = 512;
 const READER_TIMEOUT_MS = 30_000;
+/**
+ * The text of a sheet, every cell counted: a workbook keeps a repeated text
+ * once, and handing the rows over copies it for each cell that has it.
+ */
+const MAX_CHARACTERS = 20_000_000;
+/** Files being read or waiting to be: they are read one at a time. */
+const MAX_READS = 5;
 
 export type Cell = string | number | boolean | Date | null;
 
@@ -85,7 +93,16 @@ const reader = require(workerData.reader);
   const isFar =
     data.length > workerData.maxRow ||
     data.some((row) => row.length > workerData.maxColumn);
-  parentPort.postMessage(isFar ? null : data);
+  let characters = 0;
+  if (!isFar) {
+    for (const row of data) {
+      for (const cell of row) {
+        if (typeof cell === 'string') characters += cell.length;
+      }
+    }
+  }
+  const isTooMuch = isFar || characters > workerData.maxCharacters;
+  parentPort.postMessage(isTooMuch ? null : data);
 });
 `;
 
@@ -104,6 +121,7 @@ const readInWorker = async (file: Uint8Array): Promise<Cell[][]> => {
       sheet: PEOPLE_SHEET,
       maxRow: MAX_ROW,
       maxColumn: MAX_COLUMN,
+      maxCharacters: MAX_CHARACTERS,
     },
     resourceLimits: { maxOldGenerationSizeMb: READER_HEAP_MB },
   });
@@ -131,11 +149,37 @@ const readInWorker = async (file: Uint8Array): Promise<Cell[][]> => {
   }
 };
 
+let reads = 0;
+let lastRead: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `read` after those before it, so that however many files arrive at
+ * once, one reader's memory is all they take. 503 when too many wait.
+ */
+const inTurn = async <T>(read: () => Promise<T>): Promise<T> => {
+  if (reads >= MAX_READS) {
+    throw new ServiceUnavailableException(
+      'Too many files are being read: try again shortly',
+    );
+  }
+  reads++;
+  const mine = lastRead.then(read);
+  lastRead = mine.catch(() => undefined);
+  try {
+    return await mine;
+  } finally {
+    reads--;
+  }
+};
+
 /**
  * The rows of the people's sheet, header included. Throws `WorkbookError`
  * for a file that is not an `.xlsx` workbook, or not one to be held in memory.
  */
-export const readPeopleSheet = async (file: Uint8Array): Promise<Cell[][]> => {
+export const readPeopleSheet = (file: Uint8Array): Promise<Cell[][]> =>
+  inTurn(() => readSheet(file));
+
+const readSheet = async (file: Uint8Array): Promise<Cell[][]> => {
   try {
     assertReasonable(file);
     return await readInWorker(file);

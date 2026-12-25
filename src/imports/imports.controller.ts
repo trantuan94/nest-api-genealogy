@@ -22,6 +22,7 @@ import {
   ApiConsumes,
   ApiNotFoundResponse,
   ApiPayloadTooLargeResponse,
+  ApiServiceUnavailableResponse,
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
@@ -105,6 +106,9 @@ export class ImportsController {
       '`IMPORT_DUPLICATES`: some people may be recorded already. Send it again with `confirmDuplicates=true` if they are not',
   })
   @ApiPayloadTooLargeResponse({ description: 'The file is over 5 MB' })
+  @ApiServiceUnavailableResponse({
+    description: 'Too many files are being read: try again shortly',
+  })
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_FILE_BYTES, files: 1 },
