@@ -187,9 +187,6 @@ export const DATE_COLUMNS = ['birth', 'death', 'burial'] as const;
 export const headerOf = (key: ColumnKey): string =>
   SHEET_COLUMNS.find((column) => column.key === key)!.header;
 
-/** Whether a code is of someone already in the tree: `P` and a number. */
-export const isTreeCode = (code: string): boolean => /^p\s*\d+$/i.test(code);
-
 /** How a word typed in a cell is compared: composed, lower case, one space. */
 export const normalized = (text: string): string =>
   text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();

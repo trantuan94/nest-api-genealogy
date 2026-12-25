@@ -32,8 +32,8 @@ export interface AuthThrottleOptions {
 const AUTH_THROTTLE = Symbol('auth-throttle');
 
 /**
- * The stricter limits of a route that checks a credential or creates
- * something: `auth` per IP and, with `perAccount`, `account`. Both throttlers
+ * The stricter limits of a route that checks a credential, or that reads or
+ * makes a whole file: `auth` per IP and, with `perAccount`, `account`. Both throttlers
  * skip every route without this decorator; `default` still applies to it.
  */
 export const AuthThrottle = (options: AuthThrottleOptions = {}) =>

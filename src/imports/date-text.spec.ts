@@ -103,4 +103,15 @@ describe('describeDate', () => {
   ])('writes %s as it reads it', (text) => {
     expect(writeDateText(readDateText(text, NOW).date!)).toBe(text);
   });
+
+  it('tells how to write a date by examples it can read itself', () => {
+    const { problem } = readDateText('gì đó', NOW) as { problem: string };
+    const examples = [...problem.matchAll(/"([^"]+)"/g)].map(
+      ([, text]) => text!,
+    );
+    expect(examples).toHaveLength(5);
+    for (const text of examples) {
+      expect(readDateText(text, NOW)).toHaveProperty('date');
+    }
+  });
 });

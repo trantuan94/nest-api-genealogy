@@ -127,7 +127,7 @@ describe('Imports (integration)', () => {
   /** The import of `rows`, and its people's ids and codes by file code. */
   const imported = async (rows: Row[]) => {
     const { status, body } = await send(rows);
-    expect(status).toBe(200);
+    expect(status).toBe(201);
     const people = body.people as {
       code: string;
       id: string;
@@ -273,6 +273,18 @@ describe('Imports (integration)', () => {
     expect(await count('people')).toBe(0);
   });
 
+  it('blames no one for what a cell it could not read would have said', async () => {
+    const { body } = await send(
+      [
+        { code: 'A1', name: 'Văn Tổ', gender: 'Nam', generation: 'một' },
+        { code: 'A2', name: 'Văn Con', father: 'A1', generation: '2' },
+      ],
+      '?dryRun=true',
+    );
+    expect(body.errors).toMatchObject([{ row: 2, column: 'Đời' }]);
+    expect(body.people).toHaveLength(2);
+  });
+
   it('refuses what is not a workbook, none, or one too large', async () => {
     const post = () => http().post('/imports').set(admin);
     const { body } = await post()
@@ -294,7 +306,7 @@ describe('Imports (integration)', () => {
       duplicates: [{ row: 4, code: 'A3' }],
     });
     expect(await count('people')).toBe(3);
-    expect((await send(FAMILY, '?confirmDuplicates=true')).status).toBe(200);
+    expect((await send(FAMILY, '?confirmDuplicates=true')).status).toBe(201);
     expect(await count('people')).toBe(6);
   });
 
@@ -493,7 +505,7 @@ describe('Imports (integration)', () => {
       death: '10/2/1950 âm',
     }));
     const { status, body } = await send(rows);
-    expect(status).toBe(200);
+    expect(status).toBe(201);
     expect(body.counts).toEqual({ people: 5000, unions: 1667, events: 10000 });
     await undo(body.id).expect(200);
     expect(await count('people', sql`deleted_at is null`)).toBe(0);

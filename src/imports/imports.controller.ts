@@ -9,6 +9,8 @@ import {
   Query,
   StreamableFile,
   UploadedFile,
+  HttpStatus,
+  Res,
   UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
@@ -21,20 +23,26 @@ import {
   ApiConflictResponse,
   ApiConsumes,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiPayloadTooLargeResponse,
   ApiServiceUnavailableResponse,
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { RequestId } from '../logging/request-id.decorator.js';
 import { type HistoryQuery, historySchema } from '../people/people.schemas.js';
 import { PersonPolicy } from '../people/person.policy.js';
+import { AuthThrottle } from '../throttling/throttles.js';
 import type { User } from '../users/user.js';
 import { importTemplate } from './import-template.js';
 import { type ImportSummary, ImportsService } from './imports.service.js';
 import { XLSX } from './people-sheet.js';
 import { MAX_FILE_BYTES } from './workbook.js';
+
+/** Files a window: enough for a dry run after each correction. */
+const IMPORTS_PER_IP = 60;
 
 const importQuerySchema = z.strictObject({
   /** Say what the file would do, and write nothing. */
@@ -86,7 +94,7 @@ export class ImportsController {
    * date was understood, and writes nothing. The file is not kept.
    */
   @Post()
-  @HttpCode(200)
+  @AuthThrottle({ perIp: IMPORTS_PER_IP })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -95,6 +103,7 @@ export class ImportsController {
       properties: { file: { type: 'string', format: 'binary' } },
     },
   })
+  @ApiOkResponse({ description: 'A dry run: what the file would do' })
   @ApiBadRequestResponse({
     description:
       '`IMPORT_UNREADABLE`: not an Excel file. `IMPORT_INVALID`: it has errors, all listed by row',
@@ -118,11 +127,16 @@ export class ImportsController {
     @CurrentUser() user: User,
     @RequestId() requestId: string | undefined,
     @Query({ schema: importQuerySchema }) query: ImportQuery,
+    @Res({ passthrough: true }) response: Response,
     @UploadedFile() file?: { originalname: string; buffer: Buffer },
   ) {
     if (!file) throw new BadRequestException('Send the file as `file`');
     const workbook = { name: file.originalname, content: file.buffer };
-    if (query.dryRun) return this.imports.check(workbook);
+    if (query.dryRun) {
+      // Nothing is created, so not a POST's 201.
+      response.status(HttpStatus.OK);
+      return this.imports.check(workbook);
+    }
     return this.imports.import(workbook, query, {
       actorId: user.id,
       requestId,

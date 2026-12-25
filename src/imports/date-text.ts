@@ -18,7 +18,7 @@ const QUALIFIER_WORDS: Record<string, Qualifier> = {
 };
 
 const HOW_TO_WRITE =
-  'Không hiểu ngày này. Cách ghi: 15/3/1890, 3/1890, 1890, "15/3/1890 âm", "15/3 nhuận/1890 âm", "khoảng 1890", "trước 1890", "sau 1890" hoặc 1890-1895';
+  'Không hiểu ngày này. Cách ghi: 15/3/1890, 3/1890, 1890, "15/3/1890 âm", "10/2 nhuận/1890 âm", "khoảng 1890", "trước 1890", "sau 1890" hoặc 1890-1895';
 
 const CALENDAR = /\s*(âm lịch|âm|dương lịch|dương)$/;
 const QUALIFIER = /^(khoảng|trước|sau)\s+/;
