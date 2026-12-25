@@ -5,16 +5,24 @@ import {
   readDateText,
 } from '../events/date-text.js';
 import type { RecordedDate } from '../events/event-date.js';
+import { MAX_PLACE_LENGTH } from '../events/events.table.js';
 import {
   type Gender,
-  MAX_GENERATION,
   type NameKind,
+  PERSON_MAX_LENGTH,
 } from '../people/people.table.js';
-import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
+import type { ChildRelation } from '../tree/unions.table.js';
+import {
+  type CountColumn,
+  MAX_COUNT,
+  readCount,
+  readWord,
+} from './cell-values.js';
 import {
   type ColumnKey,
-  DATE_COLUMNS,
+  type DateColumn,
   DEAD_WORDS,
+  EVENT_COLUMNS,
   GENDER_WORDS,
   headerOf,
   NAME_COLUMNS,
@@ -22,6 +30,7 @@ import {
   OTHER_HEADER,
   RELATION_WORDS,
   SHEET_COLUMNS,
+  type Words,
 } from './sheet-columns.js';
 import { type Cell, MAX_PEOPLE } from './workbook.js';
 
@@ -89,25 +98,23 @@ export interface SheetReading {
 
 const MAX_LENGTH: Partial<Record<ColumnKey, number>> = {
   code: 20,
-  surname: 50,
-  name: 100,
-  taboo: 100,
-  courtesy: 100,
-  pen: 100,
-  posthumous: 100,
-  religious: 100,
-  han: 100,
-  hometown: 200,
-  bio: 5000,
-  notes: 5000,
-  address: 500,
-  contact: 500,
-  birthPlace: 200,
-  deathPlace: 200,
-  burialPlace: 200,
+  surname: PERSON_MAX_LENGTH.surname,
+  name: PERSON_MAX_LENGTH.name,
+  taboo: PERSON_MAX_LENGTH.name,
+  courtesy: PERSON_MAX_LENGTH.name,
+  pen: PERSON_MAX_LENGTH.name,
+  posthumous: PERSON_MAX_LENGTH.name,
+  religious: PERSON_MAX_LENGTH.name,
+  han: PERSON_MAX_LENGTH.name,
+  hometown: PERSON_MAX_LENGTH.hometown,
+  bio: PERSON_MAX_LENGTH.bio,
+  notes: PERSON_MAX_LENGTH.notes,
+  address: PERSON_MAX_LENGTH.address,
+  contact: PERSON_MAX_LENGTH.contact,
+  birthPlace: MAX_PLACE_LENGTH,
+  deathPlace: MAX_PLACE_LENGTH,
+  burialPlace: MAX_PLACE_LENGTH,
 };
-
-const MAX_BIRTH_ORDER = 50;
 
 const isBlank = (cell: Cell | undefined) =>
   cell === null ||
@@ -189,25 +196,25 @@ class RowReader {
     return text ?? '';
   }
 
-  word<T>(key: ColumnKey, words: Record<string, T>): T | null {
+  word<T>(key: ColumnKey, words: Words<T>): T | null {
     const text = this.text(key);
     if (text === null) return null;
-    const word = normalized(text);
-    if (Object.hasOwn(words, word)) return words[word]!;
-    this.fail(key, `Chỉ nhận: ${Object.keys(words).join(', ')}`);
+    const value = readWord(words, text);
+    if (value !== undefined) return value;
+    this.fail(key, `Chỉ nhận: ${[...words.read.keys()].join(', ')}`);
     return null;
   }
 
-  count(key: ColumnKey, max: number): number | null {
+  count(key: CountColumn): number | null {
     const text = this.text(key);
     if (text === null) return null;
-    const value = /^\d{1,4}$/.test(text) ? Number(text) : 0;
-    if (value >= 1 && value <= max) return value;
-    this.fail(key, `Phải là một số từ 1 đến ${max}`);
+    const value = readCount(key, text);
+    if (value !== undefined) return value;
+    this.fail(key, `Phải là một số từ 1 đến ${MAX_COUNT[key]}`);
     return null;
   }
 
-  date(key: (typeof DATE_COLUMNS)[number]): RecordedDate | null {
+  date(key: DateColumn): RecordedDate | null {
     const cell = this.cell(key);
     if (cell === null) return null;
     const text = cell instanceof Date ? null : this.text(key);
@@ -224,12 +231,6 @@ class RowReader {
     return this.cell(key) !== null;
   }
 }
-
-const PLACES = [
-  ['birth', 'birthPlace'],
-  ['death', 'deathPlace'],
-  ['burial', 'burialPlace'],
-] as const;
 
 const readRow = (
   read: RowReader,
@@ -252,12 +253,12 @@ const readRow = (
 
   // An event needs a date; a place alone is kept, as a note.
   const kept: string[] = [];
-  const events: Record<'birth' | 'death' | 'burial', SheetEvent | null> = {
+  const events: Record<DateColumn, SheetEvent | null> = {
     birth: null,
     death: null,
     burial: null,
   };
-  for (const [key, placeKey] of PLACES) {
+  for (const [key, placeKey] of EVENT_COLUMNS) {
     const date = read.date(key);
     const place = read.text(placeKey);
     if (date) events[key] = { date, place };
@@ -287,9 +288,9 @@ const readRow = (
   const father = read.text('father');
   const mother = read.text('mother');
   const relation = read.word('relation', RELATION_WORDS);
-  const birthOrder = read.count('birthOrder', MAX_BIRTH_ORDER);
+  const birthOrder = read.count('birthOrder');
   const spouseOf = read.text('spouseOf');
-  const spouseOrder = read.count('spouseOrder', MAX_UNION_ORDER);
+  const spouseOrder = read.count('spouseOrder');
   if (!read.has('father') && !read.has('mother')) {
     for (const key of ['relation', 'birthOrder'] as const) {
       if (read.has(key)) fail(key, 'Chỉ ghi khi có Cha hoặc Mẹ');
@@ -304,9 +305,9 @@ const readRow = (
     code,
     surname: read.required('surname'),
     names,
-    gender: read.word('gender', GENDER_WORDS) ?? 'unknown',
-    generation: read.count('generation', MAX_GENERATION),
-    isLiving: !(dead ?? false) && !died,
+    gender: read.word('gender', GENDER_WORDS) ?? GENDER_WORDS.blank,
+    generation: read.count('generation'),
+    isLiving: !(dead ?? DEAD_WORDS.blank) && !died,
     hometown: read.text('hometown'),
     bio: read.text('bio'),
     notes: notes.length > 0 ? notes.join('\n') : null,
@@ -314,7 +315,7 @@ const readRow = (
     contact: read.text('contact'),
     father,
     mother,
-    relation: relation ?? 'birth',
+    relation: relation ?? RELATION_WORDS.blank,
     birthOrder,
     spouseOf,
     spouseOrder,

@@ -5,6 +5,7 @@ import {
   planImport,
   type TreeMember,
 } from './import-plan.js';
+import type { ExportRow } from '../sheet/person-rows.js';
 import { type ColumnKey, headerOf } from '../sheet/sheet-columns.js';
 import { readSheetRows } from '../sheet/sheet-rows.js';
 
@@ -49,7 +50,7 @@ const plan = (
   return planImport({
     rows: reading.people,
     recorded: reading.recorded,
-    exported: exported as Map<number, Partial<Record<ColumnKey, string>>>,
+    exported: exported as Map<number, Partial<ExportRow>>,
     tree,
     newId: () => `new-${next++}`,
     now: NOW,
@@ -230,6 +231,30 @@ describe('planImport', () => {
     expect(result.linkedTo).toEqual(['p1', 'p2']);
     expect(result.warnings).toMatchObject([
       { row: 4, message: expect.stringContaining('(Tên, Ghi chú)') },
+    ]);
+  });
+
+  it('takes a row of the tree for unedited when only its writing differs', () => {
+    const tree = { ...EMPTY, people: [member({ number: 1 })] };
+    const known = new Map([
+      [
+        1,
+        { surname: 'Nguyễn', name: 'Văn 1', gender: 'Nam', birth: '5/3/1890' },
+      ],
+    ]);
+    const row = {
+      code: 'P1',
+      name: 'Văn 1',
+      gender: 'nam',
+      birth: '05/03/1890',
+    };
+    const warningsOf = (edits: Row) =>
+      plan([{ ...row, ...edits }], tree, known).warnings;
+    expect(warningsOf({ relation: 'Đẻ' })).toEqual([]);
+    expect(
+      warningsOf({ name: 'văn 1', gender: '', birth: '5/3/1890 âm' }),
+    ).toMatchObject([
+      { message: expect.stringContaining('(Tên, Giới tính, Sinh)') },
     ]);
   });
 

@@ -4,6 +4,7 @@ import {
   LINEAGES,
   MAX_GENERATION,
   NAME_KINDS,
+  PERSON_MAX_LENGTH,
 } from './people.table.js';
 
 export const personIdSchema = z.uuid();
@@ -24,8 +25,8 @@ export const MAX_NAMES = 20;
 
 export const personNameSchema = z.strictObject({
   kind: z.enum(NAME_KINDS),
-  value: z.string().trim().min(1).max(100),
-  hanValue: optionalText(100),
+  value: z.string().trim().min(1).max(PERSON_MAX_LENGTH.name),
+  hanValue: optionalText(PERSON_MAX_LENGTH.name),
   isPrimary: z.boolean().default(false),
 });
 
@@ -40,16 +41,16 @@ export const personNamesSchema = z
 export type PersonNamesInput = z.infer<typeof personNamesSchema>;
 
 const personFields = {
-  surname: z.string().trim().min(1).max(50),
+  surname: z.string().trim().min(1).max(PERSON_MAX_LENGTH.surname),
   gender: z.enum(GENDERS),
   lineage: z.enum(LINEAGES),
   generation: generationSchema.nullable(),
   isLiving: z.boolean(),
-  hometown: optionalText(200),
-  bio: optionalText(5000),
-  notes: optionalText(5000),
-  address: optionalText(500),
-  contact: optionalText(500),
+  hometown: optionalText(PERSON_MAX_LENGTH.hometown),
+  bio: optionalText(PERSON_MAX_LENGTH.bio),
+  notes: optionalText(PERSON_MAX_LENGTH.notes),
+  address: optionalText(PERSON_MAX_LENGTH.address),
+  contact: optionalText(PERSON_MAX_LENGTH.contact),
 };
 
 export const createPersonSchema = z.strictObject({

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CALENDARS, EVENT_KINDS, QUALIFIERS } from './events.table.js';
+import {
+  CALENDARS,
+  EVENT_KINDS,
+  MAX_PLACE_LENGTH,
+  QUALIFIERS,
+} from './events.table.js';
 import { dateProblem, type RecordedDate } from './event-date.js';
 
 export const eventIdSchema = z.uuid();
@@ -35,7 +40,7 @@ export const recordedDateSchema = z
 export const createEventSchema = z.strictObject({
   kind: z.enum(EVENT_KINDS),
   date: recordedDateSchema,
-  place: optionalText(200),
+  place: optionalText(MAX_PLACE_LENGTH),
   notes: optionalText(5000),
 });
 export type CreateEvent = z.infer<typeof createEventSchema>;

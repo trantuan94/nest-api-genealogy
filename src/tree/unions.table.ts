@@ -20,6 +20,8 @@ export const childRelation = appSchema.enum('child_relation', CHILD_RELATIONS);
 export const LINE_RELATIONS: readonly ChildRelation[] = ['birth', 'adopted'];
 
 export const MAX_UNION_ORDER = 20;
+/** The database checks the same (`between 1 and 50`). */
+export const MAX_BIRTH_ORDER = 50;
 
 /**
  * A couple, or a parent whose partner is not recorded (`partner_b_id` null).

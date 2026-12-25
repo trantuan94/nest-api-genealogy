@@ -7,14 +7,28 @@ import {
   sorted,
 } from './export-tree.js';
 import { describeDate, writeDateText } from '../events/date-text.js';
-import { type ColumnKey, headerOf, NAME_COLUMNS } from './sheet-columns.js';
+import {
+  type ColumnKey,
+  DEAD_TEXT,
+  EVENT_COLUMNS,
+  GENDER_TEXT,
+  headerOf,
+  NAME_COLUMNS,
+  RELATION_TEXT,
+} from './sheet-columns.js';
 import { personCodeOf } from '../people/person-code.js';
 import type { PersonName } from '../people/person.js';
 import type { NameKind } from '../people/people.table.js';
 import { parentsIn } from '../tree/parents.js';
 
-/** A person as a row of the import's sheet; a column left out is blank. */
-export type ExportRow = Partial<Record<ColumnKey, string>>;
+/**
+ * A person as a row of the import's sheet, undefined where a cell is blank.
+ * Every column is named: one that is not written here does not compile.
+ */
+export type ExportRow = Record<ColumnKey, string | undefined>;
+
+type NameColumn = 'name' | 'han' | (typeof NAME_COLUMNS)[number];
+type EventColumn = (typeof EVENT_COLUMNS)[number][number];
 
 export interface ExportedPerson {
   person: ExportPerson;
@@ -30,8 +44,6 @@ interface Couple {
   order: number | null;
 }
 
-const GENDER_TEXT = { male: 'Nam', female: 'Nữ', unknown: 'Không rõ' } as const;
-const RELATION_TEXT = { birth: 'Đẻ', adopted: 'Nuôi', step: 'Riêng' } as const;
 const NAME_TEXT: Record<NameKind, string> = {
   birth: 'tên khai sinh',
   common: 'tên thường gọi',
@@ -41,14 +53,16 @@ const NAME_TEXT: Record<NameKind, string> = {
   posthumous: 'tên thụy',
   religious: 'pháp danh',
 };
-const EVENT_COLUMNS = [
-  ['birth', 'birthPlace'],
-  ['death', 'deathPlace'],
-  ['burial', 'burialPlace'],
-] as const;
-
 const nameColumns = (names: PersonName[]) => {
-  const row: ExportRow = {};
+  const row: Pick<ExportRow, NameColumn> = {
+    name: undefined,
+    han: undefined,
+    taboo: undefined,
+    courtesy: undefined,
+    pen: undefined,
+    posthumous: undefined,
+    religious: undefined,
+  };
   const other: string[] = [];
   for (const name of names) {
     const kind = NAME_TEXT[name.kind];
@@ -69,7 +83,14 @@ const nameColumns = (names: PersonName[]) => {
 };
 
 const eventColumns = (events: ExportEvent[]) => {
-  const row: ExportRow = {};
+  const row: Pick<ExportRow, EventColumn> = {
+    birth: undefined,
+    birthPlace: undefined,
+    death: undefined,
+    deathPlace: undefined,
+    burial: undefined,
+    burialPlace: undefined,
+  };
   const other: string[] = [];
   for (const [kind, placeKey] of EVENT_COLUMNS) {
     const label = headerOf(kind);
@@ -121,44 +142,39 @@ export const exportPeople = (tree: ExportTree): ExportedPerson[] => {
   return sorted(tree.people).map((person) => {
     const names = nameColumns(person.names);
     const events = eventColumns(eventsOf.get(person.id) ?? []);
+    const [family, ...otherFamilies] = parentsOf(person.id);
+    const [couple, ...otherCouples] = couplesOn.get(person.id) ?? [];
     const row: ExportRow = {
       code: personCodeOf(person.number),
       surname: person.surname,
       ...names.row,
       gender: GENDER_TEXT[person.gender],
       generation: person.generation?.toString(),
-      dead: person.isLiving ? undefined : 'x',
+      dead: person.isLiving ? undefined : DEAD_TEXT,
       hometown: person.hometown ?? undefined,
       bio: person.bio ?? undefined,
       notes: person.notes ?? undefined,
       address: person.address ?? undefined,
       contact: person.contact ?? undefined,
+      father: family?.father && personCodeOf(family.father.number),
+      mother: family?.mother && personCodeOf(family.mother.number),
+      relation: family && RELATION_TEXT[family.relation],
+      birthOrder: family?.birthOrder?.toString(),
+      spouseOf: couple && personCodeOf(couple.of.number),
+      spouseOrder: couple?.order?.toString(),
       ...events.row,
     };
-    const other = [...names.other, ...events.other];
-
-    for (const [index, pair] of parentsOf(person.id).entries()) {
-      const { father, mother, relation, birthOrder } = pair;
-      if (index === 0) {
-        row.father = father && personCodeOf(father.number);
-        row.mother = mother && personCodeOf(mother.number);
-        row.relation = RELATION_TEXT[relation];
-        row.birthOrder = birthOrder?.toString();
-      } else {
-        other.push(
-          `Con ${RELATION_TEXT[relation].toLowerCase()} của ${pair.parents.map(nameAndCode).join(' và ')}`,
-        );
-      }
-    }
-
-    for (const [index, couple] of (couplesOn.get(person.id) ?? []).entries()) {
-      if (index === 0) {
-        row.spouseOf = personCodeOf(couple.of.number);
-        row.spouseOrder = couple.order?.toString();
-      } else {
-        other.push(`Cũng là vợ/chồng của ${nameAndCode(couple.of)}`);
-      }
-    }
+    const other = [
+      ...names.other,
+      ...events.other,
+      ...otherFamilies.map(
+        ({ relation, parents }) =>
+          `Con ${RELATION_TEXT[relation].toLowerCase()} của ${parents.map(nameAndCode).join(' và ')}`,
+      ),
+      ...otherCouples.map(
+        ({ of }) => `Cũng là vợ/chồng của ${nameAndCode(of)}`,
+      ),
+    ];
     return { person, row, other };
   });
 };

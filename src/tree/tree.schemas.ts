@@ -2,12 +2,16 @@ import { z } from 'zod';
 import { createPersonSchema } from '../people/people.schemas.js';
 import { LINEAGES } from '../people/people.table.js';
 import { MAX_GRAPH_DEPTH } from './tree.repository.js';
-import { CHILD_RELATIONS, MAX_UNION_ORDER } from './unions.table.js';
+import {
+  CHILD_RELATIONS,
+  MAX_BIRTH_ORDER,
+  MAX_UNION_ORDER,
+} from './unions.table.js';
 
 export const unionIdSchema = z.uuid();
 
 const orderSchema = z.int().min(1).max(MAX_UNION_ORDER);
-const birthOrderSchema = z.int().min(1).max(50).nullable();
+const birthOrderSchema = z.int().min(1).max(MAX_BIRTH_ORDER).nullable();
 
 export const createUnionSchema = z
   .strictObject({
