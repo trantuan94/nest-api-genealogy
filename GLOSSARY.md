@@ -34,6 +34,10 @@ _Avoid_: marriage, family, couple (as the record)
 **Child**:
 A Person's place in a Union as its child: by _birth_ (at most one Union per Person), _adopted_, or _step_ (a partner's child from elsewhere, not of the Union's line).
 
+**Parents** (_cha mẹ_):
+The couple, or the lone parent, of a Union someone is a Child of. The father is the man of the two, or else the one whose gender is not recorded; where neither's is, the one entered first. With several, those by birth come first, then the adoptive, then the step parents, each in the order recorded.
+_Avoid_: guardians
+
 **Name**:
 One of the names a Person is known by, of a kind: _birth_ (tên khai sinh), _common_ (tên thường gọi), _taboo_ (tên húy), _courtesy_ (tên tự), _pen_ (tên hiệu), _posthumous_ (tên thụy), _religious_ (pháp danh). Recorded without the surname, and with its Hán characters when they are known.
 

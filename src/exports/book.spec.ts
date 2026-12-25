@@ -235,6 +235,21 @@ describe('composeBook', () => {
     expect(JSON.stringify(book)).not.toMatch(/SECRET|密/);
   });
 
+  it('names a father before a parent whose gender is not known', () => {
+    const book = compose({
+      people: [
+        person(1, 'Ai Đó', { gender: 'unknown', lineage: 'spouse' }),
+        person(2, 'Văn Cha', { generation: 1 }),
+        person(3, 'Văn Con', { generation: 2 }),
+      ],
+      unions: [union('u', 1, 2)],
+      children: [child('u', 3, 1)],
+    });
+    expect(linesOf(book, 3)![0]).toBe(
+      'Con thứ 1 của Nguyễn Văn Cha (P2) và Nguyễn Ai Đó (P1)',
+    );
+  });
+
   it("names a daughter's children in her entry and follows them no further", () => {
     const out = { lineage: 'out', surname: 'Lê' } as const;
     const book = compose({

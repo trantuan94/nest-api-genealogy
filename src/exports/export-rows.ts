@@ -9,6 +9,7 @@ import {
 import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf, type Person, type PersonName } from '../people/person.js';
 import type { NameKind } from '../people/people.table.js';
+import { parentsIn } from '../tree/parents.js';
 import type { ChildRelation } from '../tree/unions.table.js';
 
 export type ExportPerson = Pick<
@@ -83,8 +84,6 @@ interface Couple {
 
 const GENDER_TEXT = { male: 'Nam', female: 'Nữ', unknown: 'Không rõ' } as const;
 const RELATION_TEXT = { birth: 'Đẻ', adopted: 'Nuôi', step: 'Riêng' } as const;
-/** The parents a row names, when there are several. */
-const RELATION_RANK = { birth: 0, adopted: 1, step: 2 } as const;
 const NAME_TEXT: Record<NameKind, string> = {
   birth: 'tên khai sinh',
   common: 'tên thường gọi',
@@ -177,9 +176,8 @@ const eventColumns = (events: ExportEvent[]) => {
 export const exportPeople = (tree: ExportTree): ExportedPerson[] => {
   const byId = new Map(tree.people.map((person) => [person.id, person]));
   const live = (id: string | null) => (id === null ? undefined : byId.get(id));
-  const unionById = new Map(tree.unions.map((union) => [union.id, union]));
   const eventsOf = grouped(tree.events, (event) => [event.personId]);
-  const linksOf = grouped(tree.children, (child) => [child.childId]);
+  const parentsOf = parentsIn(tree);
 
   /** Each couple on one row: of whoever married in, or else the second named. */
   const couplesOn = grouped(
@@ -195,17 +193,6 @@ export const exportPeople = (tree: ExportTree): ExportedPerson[] => {
     }),
     (couple) => [couple.on],
   );
-
-  const parentsOf = (unionId: string) => {
-    const union = unionById.get(unionId)!;
-    const partners = [live(union.partnerAId), live(union.partnerBId)].filter(
-      (partner) => partner !== undefined,
-    );
-    const father =
-      partners.find((partner) => partner.gender === 'male') ??
-      partners.find((partner) => partner.gender === 'unknown');
-    return { father, mother: partners.find((partner) => partner !== father) };
-  };
 
   return sorted(tree.people).map((person) => {
     const names = nameColumns(person.names);
@@ -226,23 +213,16 @@ export const exportPeople = (tree: ExportTree): ExportedPerson[] => {
     };
     const other = [...names.other, ...events.other];
 
-    const links = (linksOf.get(person.id) ?? [])
-      .map((link) => ({ ...link, ...parentsOf(link.unionId) }))
-      .filter(({ father, mother }) => father ?? mother)
-      .sort((a, b) => RELATION_RANK[a.relation] - RELATION_RANK[b.relation]);
-    for (const [index, link] of links.entries()) {
-      const { father, mother, relation, birthOrder } = link;
+    for (const [index, pair] of parentsOf(person.id).entries()) {
+      const { father, mother, relation, birthOrder } = pair;
       if (index === 0) {
         row.father = father && personCodeOf(father.number);
         row.mother = mother && personCodeOf(mother.number);
         row.relation = RELATION_TEXT[relation];
         row.birthOrder = birthOrder?.toString();
       } else {
-        const parents = [father, mother]
-          .filter((parent) => parent !== undefined)
-          .map(nameAndCode);
         other.push(
-          `Con ${RELATION_TEXT[relation].toLowerCase()} của ${parents.join(' và ')}`,
+          `Con ${RELATION_TEXT[relation].toLowerCase()} của ${pair.parents.map(nameAndCode).join(' và ')}`,
         );
       }
     }
