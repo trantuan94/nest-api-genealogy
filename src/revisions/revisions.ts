@@ -5,6 +5,7 @@ import type {
   PaginatedResult,
   Pagination,
 } from '../database/base-pg.repository.js';
+import { inBatches } from '../database/batches.js';
 import type { Database, DrizzleTx } from '../database/database.js';
 import { users } from '../users/users.table.js';
 import {
@@ -48,17 +49,30 @@ export class Revisions {
   async record(
     tx: DrizzleTx,
     entry: RevisionEntry,
+    context: ChangeContext,
+  ): Promise<void> {
+    await this.recordAll(tx, [entry], context);
+  }
+
+  /** `record`, for many changes at once: an import's. */
+  async recordAll(
+    tx: DrizzleTx,
+    entries: RevisionEntry[],
     { actorId, requestId }: ChangeContext,
   ): Promise<void> {
-    await tx.insert(revisions).values({
-      entityType: entry.entity,
-      entityId: entry.entityId,
-      action: entry.action,
-      actorId,
-      requestId: requestId ?? null,
-      before: entry.before as Record<string, unknown> | null,
-      after: entry.after as Record<string, unknown> | null,
-    });
+    for (const batch of inBatches(entries)) {
+      await tx.insert(revisions).values(
+        batch.map((entry) => ({
+          entityType: entry.entity,
+          entityId: entry.entityId,
+          action: entry.action,
+          actorId,
+          requestId: requestId ?? null,
+          before: entry.before as Record<string, unknown> | null,
+          after: entry.after as Record<string, unknown> | null,
+        })),
+      );
+    }
   }
 
   /** One entity's revisions, newest first. An actor since deleted is null. */

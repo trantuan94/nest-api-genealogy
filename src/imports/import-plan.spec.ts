@@ -1,0 +1,362 @@
+import {
+  type CurrentTree,
+  type ImportPlan,
+  planImport,
+  type TreeMember,
+} from './import-plan.js';
+import { type ColumnKey, headerOf } from './sheet-columns.js';
+import { readSheetRows } from './sheet-rows.js';
+
+const NOW = new Date('2026-12-25T00:00:00Z');
+const EMPTY: CurrentTree = { people: [], unions: [], children: [] };
+
+type Row = Partial<Record<ColumnKey, string | number>>;
+
+/** Reads and plans rows written as an editor would write them. */
+const plan = (rows: Row[], tree: CurrentTree = EMPTY) => {
+  const keys = [
+    ...new Set<ColumnKey>([
+      'code',
+      'surname',
+      'name',
+      ...rows.flatMap((row) => Object.keys(row) as ColumnKey[]),
+    ]),
+  ];
+  const reading = readSheetRows(
+    [
+      keys.map(headerOf),
+      ...rows.map((row) => {
+        const full: Row = {
+          surname: 'Nguyễn',
+          name: `Văn ${row.code}`,
+          ...row,
+        };
+        return keys.map((key) => full[key] ?? null);
+      }),
+    ],
+    NOW,
+  );
+  expect(reading.errors).toEqual([]);
+  let next = 0;
+  return planImport({
+    rows: reading.people,
+    tree,
+    newId: () => `new-${next++}`,
+    now: NOW,
+  });
+};
+
+const member = (fields: Partial<TreeMember> & { number: number }) => ({
+  id: `p${fields.number}`,
+  fullName: `Nguyễn Văn ${fields.number}`,
+  gender: 'male' as const,
+  lineage: 'member' as const,
+  generation: null,
+  isDeleted: false,
+  birthYear: null,
+  ...fields,
+});
+
+const places = (result: ImportPlan) =>
+  Object.fromEntries(
+    result.people.map(({ sheet, lineage, generation }) => [
+      sheet.code,
+      [lineage, generation],
+    ]),
+  );
+
+/** The plan's unions and children by code, whatever ids they were given. */
+const families = (result: ImportPlan) => {
+  const codes = new Map(result.people.map(({ id, sheet }) => [id, sheet.code]));
+  const nameOf = (id: string | null) => id && (codes.get(id) ?? id);
+  return result.unions.map((union) => ({
+    partners: [nameOf(union.partnerAId), nameOf(union.partnerBId)],
+    order: union.order,
+    children: result.children
+      .filter((child) => child.unionId === union.id)
+      .map((child) => nameOf(child.childId)),
+  }));
+};
+
+const messages = (notes: ImportPlan['errors']) =>
+  notes.map((note) => [note.row, note.column, note.message]);
+
+describe('planImport', () => {
+  it('makes one union a couple, named by the spouse, the parents or both', () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', gender: 'Nữ', spouseOf: 'a1' },
+      { code: 'A3', father: 'A1', mother: 'A2', birthOrder: 1 },
+      { code: 'A4', father: 'A1', mother: 'A5', birthOrder: 1 },
+      { code: 'A5', gender: 'Nữ' },
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(families(result)).toEqual([
+      { partners: ['A1', 'A2'], order: 1, children: ['A3'] },
+      { partners: ['A1', 'A5'], order: 2, children: ['A4'] },
+    ]);
+    expect(places(result)).toEqual({
+      A1: ['member', 1],
+      A2: ['spouse', 1],
+      A3: ['member', 2],
+      A4: ['member', 2],
+      A5: ['spouse', 1],
+    });
+  });
+
+  it('ranks wives as written, and the rest by the ranks left', () => {
+    const result = plan([
+      { code: 'A1', generation: 1 },
+      { code: 'A2', spouseOf: 'A1' },
+      { code: 'A3', spouseOf: 'A1', spouseOrder: 1 },
+      { code: 'A4', spouseOf: 'A1' },
+    ]);
+    expect(
+      families(result).map(({ partners, order }) => [partners[1], order]),
+    ).toEqual([
+      ['A2', 2],
+      ['A3', 1],
+      ['A4', 3],
+    ]);
+  });
+
+  it('leaves the mother unknown, and says so when the father has a wife', () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', father: 'A1', birthOrder: 1 },
+      { code: 'A3', father: 'A1', birthOrder: 2 },
+      { code: 'A4', spouseOf: 'A1' },
+    ]);
+    expect(families(result)).toContainEqual({
+      partners: ['A1', null],
+      order: 1,
+      children: ['A2', 'A3'],
+    });
+    expect(result.warnings.map(({ row, column }) => [row, column])).toEqual([
+      [3, 'Mẹ'],
+      [4, 'Mẹ'],
+    ]);
+  });
+
+  it("puts a daughter's husband and children outside the clan", () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 3 },
+      { code: 'A2', gender: 'Nữ', father: 'A1' },
+      { code: 'A3', gender: 'Nam', spouseOf: 'A2' },
+      { code: 'A4', father: 'A3', mother: 'A2' },
+      // Named only by the child, beside a mother who has a place.
+      { code: 'A5', gender: 'Nữ', father: 'A1' },
+      { code: 'A6', gender: 'Nam' },
+      { code: 'A7', father: 'A6', mother: 'A5' },
+    ]);
+    expect(places(result)).toMatchObject({
+      A3: ['spouse', 4],
+      A4: ['out', 5],
+      A6: ['spouse', 4],
+      A7: ['out', 5],
+    });
+  });
+
+  it("puts a wife's own parents outside the clan", () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', spouseOf: 'A1', father: 'A3' },
+      { code: 'A3', gender: 'Nam' },
+    ]);
+    expect(places(result)).toMatchObject({
+      A2: ['spouse', 1],
+      A3: ['out', null],
+    });
+  });
+
+  it('keeps an adopted child in the line, and a stepchild out of it', () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', father: 'A1', relation: 'Nuôi', birthOrder: 1 },
+      { code: 'A3', father: 'A1', relation: 'riêng', birthOrder: 2 },
+    ]);
+    expect(places(result)).toMatchObject({
+      A2: ['member', 2],
+      A3: ['out', null],
+    });
+    expect(result.children.map((child) => child.relation)).toEqual([
+      'adopted',
+      'step',
+    ]);
+  });
+
+  it('links to people of the tree by their code, using the unions they have', () => {
+    const tree: CurrentTree = {
+      people: [
+        member({ number: 1, generation: 4 }),
+        member({ number: 2, gender: 'female', lineage: 'spouse' }),
+      ],
+      unions: [{ id: 'u1', partnerAId: 'p1', partnerBId: 'p2', order: 1 }],
+      children: [],
+    };
+    const result = plan(
+      [
+        { code: 'A1', father: 'P1', mother: 'p2' },
+        { code: 'A2', spouseOf: 'P1' },
+        { code: 'P2', name: 'Bỏ qua' },
+      ],
+      tree,
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.children).toMatchObject([{ unionId: 'u1' }]);
+    expect(families(result)).toEqual([
+      { partners: ['p1', 'A2'], order: 2, children: [] },
+    ]);
+    expect(places(result)).toEqual({ A1: ['member', 5], A2: ['spouse', 4] });
+    expect(result.linkedTo).toEqual(['p1', 'p2']);
+    expect(result.warnings).toMatchObject([
+      { row: 4, message: expect.stringContaining('bỏ qua dòng này') },
+    ]);
+  });
+
+  it('refuses codes that lead nowhere, all of them at once', () => {
+    const tree = {
+      ...EMPTY,
+      people: [
+        member({ number: 1, isDeleted: true }),
+        member({ number: 2, gender: 'female' }),
+      ],
+    };
+    const result = plan(
+      [
+        { code: 'A1', father: 'X9', mother: 'P7' },
+        { code: 'a1' },
+        { code: 'A2', father: 'P1' },
+        { code: 'A3', father: 'P2' },
+        { code: 'A4', father: 'A4' },
+        { code: 'A5', father: 'A1', mother: 'A1' },
+        { code: 'P05' },
+      ],
+      tree,
+    );
+    expect(messages(result.errors)).toEqual([
+      [2, 'Cha', expect.stringContaining('X9')],
+      [2, 'Mẹ', expect.stringContaining('P7')],
+      [3, 'Mã', expect.stringContaining('dòng 2')],
+      [4, 'Cha', expect.stringContaining('đã bị xoá')],
+      [5, 'Cha', expect.stringContaining('là nữ')],
+      [6, 'Cha', expect.stringContaining('chính người này')],
+      [7, 'Mẹ', expect.stringContaining('cùng một người')],
+      [7, 'Mẹ', expect.stringContaining('là nam')],
+      [8, 'Mã', expect.stringContaining('P05')],
+    ]);
+    expect(result.people).toEqual([]);
+  });
+
+  it('refuses a loop of ancestors, and a couple written twice', () => {
+    expect(
+      messages(
+        plan([
+          { code: 'A1', father: 'A3' },
+          { code: 'A2', father: 'A1' },
+          { code: 'A3', father: 'A2' },
+        ]).errors,
+      ),
+    ).toEqual([[2, null, expect.stringContaining('tổ tiên của chính mình')]]);
+    expect(
+      messages(
+        plan([
+          { code: 'A1', spouseOf: 'A2' },
+          { code: 'A2', spouseOf: 'A1' },
+        ]).errors,
+      ),
+    ).toEqual([[3, 'Vợ/chồng của', expect.stringContaining('Dòng 2')]]);
+  });
+
+  it('refuses a generation the parents contradict, and a death before birth', () => {
+    const result = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', father: 'A1', generation: 2, birthOrder: 1 },
+      { code: 'A3', father: 'A1', generation: 3, birthOrder: 2 },
+      { code: 'A4', generation: 1, birth: '2/1/1900', death: '1/1/1900' },
+    ]);
+    expect(messages(result.errors)).toEqual([
+      [4, 'Đời', expect.stringContaining('đời 2')],
+      [5, 'Mất', 'Mất trước khi sinh'],
+    ]);
+  });
+
+  it('warns of what is likely a slip, and records it as written', () => {
+    const result = plan([
+      { code: 'A1', generation: 1 },
+      { code: 'A2', gender: 'Nam', father: 'A1', birthOrder: 1 },
+      { code: 'A3', father: 'A1', birthOrder: 1 },
+      { code: 'A4', father: 'A1' },
+      { code: 'A5', father: 'A2', birth: '1920' },
+      { code: 'A6' },
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(messages(result.warnings)).toEqual([
+      [2, 'Giới tính', expect.stringContaining('nam, vì là cha')],
+      [2, 'Đã mất', expect.stringContaining('Đã có cháu')],
+      [3, 'Con thứ', expect.stringContaining('hai người con thứ 1')],
+      [4, 'Con thứ', expect.stringContaining('hai người con thứ 1')],
+      [5, 'Con thứ', expect.stringContaining('3 con, 1 người')],
+      [6, 'Đã mất', expect.stringContaining('1920')],
+      [7, null, expect.stringContaining('chưa xếp đời')],
+    ]);
+    expect(result.people[0]!.gender).toBe('male');
+    expect(result.people.every(({ sheet }) => sheet.isLiving)).toBe(true);
+    expect(places(result)['A6']).toEqual(['member', null]);
+  });
+
+  it('finds the same name, father and birth year, in the tree and the file', () => {
+    const tree: CurrentTree = {
+      people: [
+        member({ number: 1, fullName: 'Nguyễn Văn A1' }),
+        member({ number: 2, fullName: 'Nguyễn Văn An', birthYear: 1950 }),
+        member({ number: 3, fullName: 'Trần Thị B' }),
+      ],
+      unions: [{ id: 'u1', partnerAId: 'p1', partnerBId: null, order: 1 }],
+      children: [
+        { unionId: 'u1', childId: 'p2', relation: 'birth', birthOrder: 1 },
+      ],
+    };
+    const son = { father: 'A1', name: 'Văn An' };
+    const result = plan(
+      [
+        { code: 'A1', gender: 'Nam', generation: 1 },
+        { code: 'A2', ...son, birth: '1950', birthOrder: 1 },
+        { code: 'A3', ...son, birth: '1951', birthOrder: 2 },
+        { code: 'A4', ...son, birth: '5/1951', birthOrder: 3 },
+        // A name alone says nothing: too many share one.
+        { code: 'A5', surname: 'Trần', name: 'Thị B', spouseOf: 'A2' },
+      ],
+      tree,
+    );
+    expect(result.duplicates).toEqual([
+      {
+        row: 3,
+        code: 'A2',
+        fullName: 'Nguyễn Văn An',
+        sameAs: 'P2',
+        sameAsRow: null,
+      },
+      {
+        row: 5,
+        code: 'A4',
+        fullName: 'Nguyễn Văn An',
+        sameAs: 'A3',
+        sameAsRow: 4,
+      },
+    ]);
+  });
+
+  it('compares nobody with a deleted person: an import undone is sent again', () => {
+    const row = { code: 'A1', name: 'Văn An', birth: '1950', generation: 1 };
+    const known = member({
+      number: 1,
+      fullName: 'Nguyễn Văn An',
+      birthYear: 1950,
+    });
+    const duplicates = (isDeleted: boolean) =>
+      plan([row], { ...EMPTY, people: [{ ...known, isDeleted }] }).duplicates;
+    expect(duplicates(false)).toHaveLength(1);
+    expect(duplicates(true)).toEqual([]);
+  });
+});

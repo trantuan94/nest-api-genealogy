@@ -98,6 +98,16 @@ export class TreeRepository {
     return union;
   }
 
+  /** The unions among `ids`, with their children. */
+  async findUnions(ids: string[], tx?: DrizzleTx): Promise<Union[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.executor(tx)
+      .select()
+      .from(unions)
+      .where(inArray(unions.id, ids));
+    return this.withChildren(rows, tx);
+  }
+
   /** The union, its row locked until `tx` ends. */
   async lockUnion(id: string, tx: DrizzleTx): Promise<Union | undefined> {
     const [row] = await tx
@@ -275,15 +285,15 @@ export class TreeRepository {
         sql`${unionChildren.birthOrder} asc nulls last`,
         asc(unionChildren.childId),
       );
+    const byUnion = new Map<string, UnionChild[]>();
+    for (const { unionId, ...child } of children) {
+      const siblings = byUnion.get(unionId);
+      if (siblings) siblings.push(child);
+      else byUnion.set(unionId, [child]);
+    }
     return rows.map((row) => ({
       ...row,
-      children: children
-        .filter((child) => child.unionId === row.id)
-        .map(({ personId, relation, birthOrder }) => ({
-          personId,
-          relation,
-          birthOrder,
-        })),
+      children: byUnion.get(row.id) ?? [],
     }));
   }
 }

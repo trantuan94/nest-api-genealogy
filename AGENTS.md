@@ -119,6 +119,17 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - **A living person's birth is shown to a member by its year** (`withoutBirthDay` over `withoutDayParts`, by `PersonPolicy.readSensitive`), in a list, a read and the event's history alike — and kinship ranks seniority from that same year-only birth.
 - Tests: `src/events/event-date.spec.ts`; `test/events.integration.spec.ts` (the races the owner lock settles, the redaction, the giỗ window).
 
+## Imports
+
+`src/imports/` ([ADR-0010](./docs/adr/0010-a-spreadsheet-only-adds-people-all-of-it-or-none.md)), admins only (`PersonPolicy.import`): `GET /imports`, `GET /imports/template`, `POST /imports?dryRun&confirmDuplicates` (multipart `file`), `POST /imports/:id/undo`. Errors carry an `errorCode`: `IMPORT_UNREADABLE` and `IMPORT_INVALID` (400), `IMPORT_DUPLICATES` and `IMPORT_CHANGED` (409).
+
+- **In four steps, all but the last pure**: `readPeopleSheet` (`workbook.ts`, bytes to cells), `readSheetRows` (cells to people), `planImport` (people and the tree as it stands to what to write), `ImportsService.write`. A dry run stops after the third. What the sheet holds is `SHEET_COLUMNS` alone: the reader, the template and its instructions all come from it.
+- **Messages about the file are in Vietnamese**, with the row and the column's header: an admin reads them beside the sheet. Collect every error, never stop at the first. Do not guess: a cell not understood is an error, a likely slip a warning.
+- **A workbook is a zip from outside, so it is bounded before it is parsed**: 5 MB as sent, 60 MB unpacked, 5,000 people, and no cell past row 10,000 or column 100. The library builds a dense grid, so one stray cell far out would otherwise exhaust the memory. The check on cells is there to say where the stray one is; what holds against a crafted file is `readInWorker`, a thread with a heap (512 MB) and a time (30 s) of its own, one file at a time (`inTurn`; 503 past five waiting) and at most 20 million characters handed back. Never call the library on the main thread. It is `read-excel-file/universal-single-thread`, which unpacks no more than the sizes checked.
+- **Written under `TREE_STRUCTURE_LOCK`**, the plan made again from the tree as read under it, then the rows of those it links to (`linkedTo`): a delete takes only the person's row. Inserts go in batches (`inBatches`), revisions through `Revisions.recordAll`, on the one transaction.
+- **Undo** compares unions and child links with what `imports.created` says was made, and people and events by their revisions. **Anything new that hangs off a person, a union or an event must be checked in `assertUntouched`**, or an undo would take it away unseen.
+- Tests: the specs beside each file; `test/imports.integration.spec.ts` (writing, each thing that stops an undo, 5,000 people).
+
 ## Branches
 
 - `src/branches/`, in `PeopleModule`: `GET /branches` (a tree: each branch with its founder, `parentId`, `memberCount` and the `branches` nested in it, siblings by `order` then name), `GET /branches/:id`, `POST` / `PATCH` (name, order, notes — the founder is fixed) / `DELETE /branches/:id`, `GET /branches/:id/history` (revisions of entity `branch`). `GET /people?branch=` keeps a branch's people, sub-branches included; `GET /people/:id` carries `branchId`, the innermost branch or null.

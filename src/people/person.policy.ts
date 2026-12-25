@@ -22,6 +22,11 @@ export class PersonPolicy {
     return hasAtLeast(user, 'admin');
   }
 
+  /** Add many people at once from a file, and undo it. */
+  import(user: User | null): boolean {
+    return hasAtLeast(user, 'admin');
+  }
+
   /**
    * Read `address` and `contact`: an editor always, a member only once the
    * person has died. A living relative's whereabouts are not every member's.

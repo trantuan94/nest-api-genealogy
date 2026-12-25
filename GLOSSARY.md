@@ -77,6 +77,10 @@ A Person taken out of the tree but kept, with their history, until an admin rest
 One recorded change to a Person, a Union, an Event or a Branch: who made it, when, and the thing as it stood before and after.
 _Avoid_: audit entry, log, version
 
+**Import** (_lượt nhập_):
+One spreadsheet's people added to the tree together by an admin, with their Unions and Events. It changes no Person already recorded, and is undone whole or not at all, only while nothing it added has been changed since.
+_Avoid_: upload, sync
+
 ## Accounts
 
 **Account**:
