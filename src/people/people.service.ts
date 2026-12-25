@@ -99,7 +99,7 @@ export class PeopleService {
     if (query.lineage) filters.push(eq(people.lineage, query.lineage));
     if (query.ids) filters.push(inArray(people.id, query.ids));
     const term = query.searchKey?.trim();
-    if (term) filters.push(this.people.nameMatches(term));
+    if (term) filters.push(this.people.matches(term));
     const page = await this.people.findPage(
       {
         where: and(...filters),
