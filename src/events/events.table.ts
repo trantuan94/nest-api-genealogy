@@ -15,6 +15,9 @@ import { appSchema } from '../database/app-schema.js';
 import { people } from '../people/people.table.js';
 import { unions } from '../tree/unions.table.js';
 
+/** The most characters the place of an event holds. */
+export const MAX_PLACE_LENGTH = 200;
+
 /** What happened to a person. */
 export const PERSON_EVENT_KINDS = ['birth', 'death', 'burial'] as const;
 /** What happened to a union. */
@@ -71,7 +74,7 @@ export const events = appSchema.table(
     qualifier: eventQualifier('qualifier').notNull().default('exact'),
     yearTo: smallint('year_to'),
     sortKey: integer('sort_key').notNull(),
-    place: varchar('place', { length: 200 }),
+    place: varchar('place', { length: MAX_PLACE_LENGTH }),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()

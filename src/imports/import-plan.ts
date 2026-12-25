@@ -18,6 +18,8 @@ import {
 import { parentsIn } from '../tree/parents.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
 import { findLoops } from './loops.js';
+import { isSameCell } from '../sheet/cell-values.js';
+import type { ExportRow } from '../sheet/person-rows.js';
 import {
   type ColumnKey,
   headerOf,
@@ -125,10 +127,6 @@ type Someone =
   | { id: string; sheet: SheetPerson; member?: undefined }
   | { id: string; member: TreeMember; sheet?: undefined };
 
-/** A cell's text for telling whether it was edited: spacing aside. */
-const comparable = (text: string) =>
-  text.normalize('NFC').trim().replace(/\s+/g, ' ');
-
 const noOneCalled = (code: string) =>
   personNumberOf(code) === undefined
     ? `Mã ${code} chưa đúng cách ghi: mã của người đã có là P kèm số, viết liền, như P12`
@@ -148,7 +146,7 @@ export const planImport = (input: {
   /** The rows of people already in the tree, to skip. */
   recorded?: RecordedRow[];
   /** Those people as the export writes them now, by their number. */
-  exported?: Map<number, Partial<Record<ColumnKey, string>>>;
+  exported?: Map<number, Partial<ExportRow>>;
   tree: CurrentTree;
   newId: () => string;
   now: Date;
@@ -309,7 +307,7 @@ class Planner {
     const edited = (Object.keys(written) as ColumnKey[]).filter(
       (key) =>
         key !== 'code' &&
-        comparable(written[key] ?? '') !== comparable(known[key] ?? ''),
+        !isSameCell(key, written[key] ?? '', known[key] ?? '', this.input.now),
     );
     if (edited.length === 0) return;
     note(

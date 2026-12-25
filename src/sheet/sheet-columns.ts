@@ -1,5 +1,9 @@
 import type { ChildRelation } from '../tree/unions.table.js';
-import type { Gender, NameKind } from '../people/people.table.js';
+import {
+  type Gender,
+  type NameKind,
+  PERSON_MAX_LENGTH,
+} from '../people/people.table.js';
 
 /** The sheet people are read from; the first one when none has this name. */
 export const PEOPLE_SHEET = 'Gia phả';
@@ -15,27 +19,62 @@ export interface SheetColumn {
   choices?: readonly string[];
 }
 
-export const GENDER_WORDS: Record<string, Gender> = {
-  nam: 'male',
-  nữ: 'female',
-  'không rõ': 'unknown',
+/** How a word typed in a cell is compared: composed, lower case, one space. */
+export const normalized = (text: string): string =>
+  text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The words a column takes, and what each stands for. */
+export interface Words<T> {
+  /** By the word, `normalized`. */
+  read: ReadonlyMap<string, T>;
+  /** What a blank cell stands for. */
+  blank: T;
+}
+
+/** The words of a column as they are written, by what each stands for. */
+const wordsOf = <T extends string>(
+  written: Record<T, string>,
+  blank: T,
+): Words<T> => ({
+  read: new Map(
+    (Object.keys(written) as T[]).map((value) => [
+      normalized(written[value]),
+      value,
+    ]),
+  ),
+  blank,
+});
+
+export const GENDER_TEXT = {
+  male: 'Nam',
+  female: 'Nữ',
+  unknown: 'Không rõ',
+} as const satisfies Record<Gender, string>;
+export const GENDER_WORDS = wordsOf<Gender>(GENDER_TEXT, 'unknown');
+
+export const RELATION_TEXT = {
+  birth: 'Đẻ',
+  adopted: 'Nuôi',
+  step: 'Riêng',
+} as const satisfies Record<ChildRelation, string>;
+export const RELATION_WORDS = wordsOf<ChildRelation>(RELATION_TEXT, 'birth');
+
+/** How "Đã mất" is written; it is read from more words than this one. */
+export const DEAD_TEXT = 'x';
+export const DEAD_WORDS: Words<boolean> = {
+  read: new Map([
+    [DEAD_TEXT, true],
+    ['có', true],
+    ['rồi', true],
+    ['đã mất', true],
+    ['không', false],
+    ['còn sống', false],
+  ]),
+  blank: false,
 };
 
-export const RELATION_WORDS: Record<string, ChildRelation> = {
-  đẻ: 'birth',
-  nuôi: 'adopted',
-  riêng: 'step',
-};
-
-/** What "Đã mất" is answered with. */
-export const DEAD_WORDS: Record<string, boolean> = {
-  x: true,
-  có: true,
-  rồi: true,
-  'đã mất': true,
-  không: false,
-  'còn sống': false,
-};
+const upTo = (length: number) =>
+  `Tối đa ${length.toLocaleString('vi-VN')} ký tự.`;
 
 /** One row a person, one column a fact (ADR-0010). The order is the template's. */
 export const SHEET_COLUMNS = [
@@ -64,7 +103,7 @@ export const SHEET_COLUMNS = [
     key: 'gender',
     header: 'Giới tính',
     width: 10,
-    choices: ['Nam', 'Nữ', 'Không rõ'],
+    choices: Object.values(GENDER_TEXT),
     help: 'Nam, Nữ hoặc Không rõ. Để trống là không rõ.',
   },
   {
@@ -79,13 +118,23 @@ export const SHEET_COLUMNS = [
     width: 8,
     help: 'Ghi x nếu đã mất mà không biết ngày. Có ngày mất hoặc an táng thì không cần ghi. Để trống là còn sống.',
   },
-  { key: 'hometown', header: 'Quê quán', width: 20, help: 'Tối đa 200 ký tự.' },
-  { key: 'bio', header: 'Tiểu sử', width: 30, help: 'Tối đa 5.000 ký tự.' },
+  {
+    key: 'hometown',
+    header: 'Quê quán',
+    width: 20,
+    help: upTo(PERSON_MAX_LENGTH.hometown),
+  },
+  {
+    key: 'bio',
+    header: 'Tiểu sử',
+    width: 30,
+    help: upTo(PERSON_MAX_LENGTH.bio),
+  },
   {
     key: 'notes',
     header: 'Ghi chú',
     width: 24,
-    help: 'Ghi chú nội bộ. Tối đa 5.000 ký tự.',
+    help: `Ghi chú nội bộ. ${upTo(PERSON_MAX_LENGTH.notes)}`,
   },
   {
     key: 'address',
@@ -121,7 +170,7 @@ export const SHEET_COLUMNS = [
     key: 'relation',
     header: 'Loại con',
     width: 9,
-    choices: ['Đẻ', 'Nuôi', 'Riêng'],
+    choices: Object.values(RELATION_TEXT),
     help: 'Đẻ, Nuôi hoặc Riêng (con riêng của vợ hoặc chồng). Để trống là con đẻ. Người có cả cha mẹ đẻ và cha mẹ nuôi thì chỉ ghi một bên, bên còn lại nhập sau trên hệ thống.',
   },
   {
@@ -182,11 +231,14 @@ export const NAME_COLUMNS = [
   'religious',
 ] as const satisfies readonly (ColumnKey & NameKind)[];
 
-export const DATE_COLUMNS = ['birth', 'death', 'burial'] as const;
+/** The columns of each event: its date, and where it took place. */
+export const EVENT_COLUMNS = [
+  ['birth', 'birthPlace'],
+  ['death', 'deathPlace'],
+  ['burial', 'burialPlace'],
+] as const satisfies readonly (readonly [ColumnKey, ColumnKey])[];
+
+export type DateColumn = (typeof EVENT_COLUMNS)[number][0];
 
 export const headerOf = (key: ColumnKey): string =>
   SHEET_COLUMNS.find((column) => column.key === key)!.header;
-
-/** How a word typed in a cell is compared: composed, lower case, one space. */
-export const normalized = (text: string): string =>
-  text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();

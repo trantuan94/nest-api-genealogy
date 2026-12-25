@@ -134,9 +134,9 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 
 `GET /exports/excel` (`src/exports/`, `PersonPolicy.export`: editor+, since it carries whereabouts and notes; `@StrictThrottle({ perAccount: 'user' })`; `no-store`). Each one is a log line, `Tree exported`, with the account; no table.
 
-- **The people's sheet is the import's**, both ways of it in `src/sheet/` (`SHEET_COLUMNS`, `readSheetRows`, `exportPeople`, `peopleSheet`), so a new column there needs its value in `exportPeople` (`person-rows.ts`, pure), or every row sent back would read as edited. `test/exports.integration.spec.ts` makes a tree again from its own export and compares the two.
+- **The people's sheet is the import's**, both ways of it in `src/sheet/` (`SHEET_COLUMNS`, `readSheetRows`, `exportPeople`, `peopleSheet`), which state each rule once: the words and the date–place pairs in `sheet-columns.ts`, the lengths beside the tables (`PERSON_MAX_LENGTH`, `MAX_PLACE_LENGTH`), which the API's schemas use too. A new column does not compile until `exportPeople` writes it and `cell-values.ts` says how two cells of it compare. `test/exports.integration.spec.ts` makes a tree again from its own export and compares the two.
 - **What has no column goes to "Khác"** (`OTHER_HEADER`), which the reader ignores: never drop a recorded fact silently.
-- **A `P12` row in an import is skipped**, unvalidated and uncounted against `MAX_PEOPLE`; the planner compares it with what the export writes for that person now, and warns naming the columns that differ. A person deleted since is a warning too, an unknown code an error.
+- **A `P12` row in an import is skipped**, unvalidated and uncounted against `MAX_PEOPLE`; the planner compares it with what the export writes for that person now, by what each cell means (`isSameCell`: `nam` is `Nam`, but names and free text are compared letter for letter), and warns naming the columns that differ. A person deleted since is a warning too, an unknown code an error.
 - "Hôn nhân" and "Chi" are to be read only: locked without a password, never imported.
 - The tree is read in one `repeatable read` transaction (`ExportsRepository.snapshot`). A deleted person is named nowhere, though a branch's line passes through them.
 

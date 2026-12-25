@@ -39,6 +39,17 @@ export const personNameKind = appSchema.enum('person_name_kind', NAME_KINDS);
 /** The highest generation number: far past any recorded lineage. */
 export const MAX_GENERATION = 200;
 
+/** The most characters each text of a person holds, its names included. */
+export const PERSON_MAX_LENGTH = {
+  surname: 50,
+  name: 100,
+  hometown: 200,
+  bio: 5000,
+  notes: 5000,
+  address: 500,
+  contact: 500,
+} as const;
+
 /**
  * A person of the family tree. `address` and `contact` are sensitive: a
  * member never reads them for a living person (`PersonPolicy`). A deleted
@@ -62,16 +73,18 @@ export const people = appSchema.table(
       .notNull()
       .generatedAlwaysAsIdentity()
       .unique('people_number_unique'),
-    surname: varchar('surname', { length: 50 }).notNull(),
+    surname: varchar('surname', {
+      length: PERSON_MAX_LENGTH.surname,
+    }).notNull(),
     gender: personGender('gender').notNull().default('unknown'),
     lineage: personLineage('lineage').notNull().default('member'),
     generation: smallint('generation'),
     isLiving: boolean('is_living').notNull().default(true),
-    hometown: varchar('hometown', { length: 200 }),
+    hometown: varchar('hometown', { length: PERSON_MAX_LENGTH.hometown }),
     bio: text('bio'),
     notes: text('notes'),
-    address: varchar('address', { length: 500 }),
-    contact: varchar('contact', { length: 500 }),
+    address: varchar('address', { length: PERSON_MAX_LENGTH.address }),
+    contact: varchar('contact', { length: PERSON_MAX_LENGTH.contact }),
     accountId: uuid('account_id')
       .unique('people_account_unique')
       .references(() => users.id, { onDelete: 'set null' }),
@@ -110,8 +123,8 @@ export const personNames = appSchema.table(
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
     kind: personNameKind('kind').notNull(),
-    value: varchar('value', { length: 100 }).notNull(),
-    hanValue: varchar('han_value', { length: 100 }),
+    value: varchar('value', { length: PERSON_MAX_LENGTH.name }).notNull(),
+    hanValue: varchar('han_value', { length: PERSON_MAX_LENGTH.name }),
     isPrimary: boolean('is_primary').notNull().default(false),
     position: smallint('position').notNull(),
   },

@@ -5,6 +5,10 @@ import {
   type ExportUnion,
 } from './export-tree.js';
 import { exportPeople } from './person-rows.js';
+import { headerOf, SHEET_COLUMNS } from './sheet-columns.js';
+import { readSheetRows } from './sheet-rows.js';
+import { CHILD_RELATIONS } from '../tree/unions.table.js';
+import { GENDERS } from '../people/people.table.js';
 
 const person = (
   number: number,
@@ -203,6 +207,99 @@ describe('exportPeople', () => {
         'Về Mất: Theo bia',
         'An táng lần khác: 1965, Đồng Mả',
       ],
+    });
+  });
+
+  describe('what it writes is what the import reads', () => {
+    /** Reads P5's row, the codes changed to those of people not recorded. */
+    const readBack = (from: Partial<ExportTree>) => {
+      const { row } = exportPeople(tree(from)).find(
+        ({ person: { number } }) => number === 5,
+      )!;
+      const keys = SHEET_COLUMNS.map(({ key }) => key);
+      const cells = keys.map((key) =>
+        ['code', 'father', 'mother', 'spouseOf'].includes(key)
+          ? (row[key]?.replace('P', 'A') ?? null)
+          : (row[key] ?? null),
+      );
+      const reading = readSheetRows(
+        [keys.map(headerOf), cells],
+        new Date('2026-12-25T00:00:00Z'),
+      );
+      expect(reading).toMatchObject({ errors: [], warnings: [] });
+      return { row, read: reading.people[0]! };
+    };
+    const parents = [person(1), person(2, { gender: 'female' }), person(3)];
+    const unions = [union('u1', 1, 2), union('u2', 3, 5, 4)];
+
+    it('in every column', () => {
+      const facts = {
+        surname: 'Trần',
+        generation: 7,
+        isLiving: false,
+        hometown: 'Hà Tĩnh',
+        bio: 'Làm thầy đồ.\nDạy ở Huế.',
+        notes: 'Theo gia phả cũ',
+        address: 'Số 1',
+        contact: '0900',
+      };
+      const names = [
+        { kind: 'birth', value: 'Thị Năm', hanValue: '南', isPrimary: true },
+        { kind: 'taboo', value: 'Húy', hanValue: null, isPrimary: false },
+        { kind: 'courtesy', value: 'Tự', hanValue: null, isPrimary: false },
+        { kind: 'pen', value: 'Hiệu', hanValue: null, isPrimary: false },
+        { kind: 'posthumous', value: 'Thụy', hanValue: null, isPrimary: false },
+        { kind: 'religious', value: 'Pháp', hanValue: null, isPrimary: false },
+      ] satisfies ExportPerson['names'];
+      const dates = {
+        birth: { calendar: 'lunar', month: 2, day: 10, year: 1890 },
+        death: { qualifier: 'about', year: 1950 },
+        burial: { qualifier: 'between', year: 1951, yearTo: 1953 },
+      } as const;
+      const events = (['birth', 'death', 'burial'] as const).map((kind) =>
+        event(kind, { personId: 'p5', place: `Nơi ${kind}`, ...dates[kind] }),
+      );
+      const { row, read } = readBack({
+        people: [
+          ...parents,
+          person(5, { ...facts, gender: 'female', lineage: 'spouse', names }),
+        ],
+        unions,
+        children: [child('u1', 5, 'adopted')],
+        events,
+      });
+
+      const blank = SHEET_COLUMNS.filter(({ key }) => row[key] === undefined);
+      expect(blank).toEqual([]);
+      expect(read).toMatchObject({
+        ...facts,
+        code: 'A5',
+        gender: 'female',
+        names,
+        father: 'A1',
+        mother: 'A2',
+        relation: 'adopted',
+        birthOrder: 2,
+        spouseOf: 'A3',
+        spouseOrder: 4,
+        birth: { date: dates.birth, place: 'Nơi birth' },
+        death: { date: dates.death, place: 'Nơi death' },
+        burial: { date: dates.burial, place: 'Nơi burial' },
+      });
+    });
+
+    it.each(GENDERS)('for the gender %s', (gender) => {
+      const { read } = readBack({ people: [person(5, { gender })] });
+      expect(read).toMatchObject({ gender, isLiving: true });
+    });
+
+    it.each(CHILD_RELATIONS)('for a child by %s', (relation) => {
+      const { read } = readBack({
+        people: [...parents, person(5)],
+        unions,
+        children: [child('u1', 5, relation)],
+      });
+      expect(read.relation).toBe(relation);
     });
   });
 });
