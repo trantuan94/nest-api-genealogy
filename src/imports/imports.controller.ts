@@ -35,7 +35,7 @@ import { z } from 'zod';
 import { RequestId } from '../logging/request-id.decorator.js';
 import { type HistoryQuery, historySchema } from '../people/people.schemas.js';
 import { PersonPolicy } from '../people/person.policy.js';
-import { AuthThrottle } from '../throttling/throttles.js';
+import { StrictThrottle } from '../throttling/throttles.js';
 import type { User } from '../users/user.js';
 import { importTemplate } from './import-template.js';
 import { type ImportSummary, ImportsService } from './imports.service.js';
@@ -80,7 +80,7 @@ export class ImportsController {
    * @remarks With instructions and an example on sheets of their own.
    */
   @Get('template')
-  @AuthThrottle({ perIp: IMPORTS_PER_IP })
+  @StrictThrottle({ perIp: IMPORTS_PER_IP })
   @ApiProduces(XLSX)
   @Header('Content-Disposition', 'attachment; filename="gia-pha.xlsx"')
   async template(): Promise<StreamableFile> {
@@ -96,7 +96,7 @@ export class ImportsController {
    * date was understood, and writes nothing. The file is not kept.
    */
   @Post()
-  @AuthThrottle({ perIp: IMPORTS_PER_IP })
+  @StrictThrottle({ perIp: IMPORTS_PER_IP })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {

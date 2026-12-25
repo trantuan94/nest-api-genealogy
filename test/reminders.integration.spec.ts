@@ -11,7 +11,7 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import type { Database } from '../src/database/database.js';
 import { setupSecurity } from '../src/security/security.js';
-import { AUTH_PER_IP } from '../src/throttling/throttles.js';
+import { STRICT_PER_IP } from '../src/throttling/throttles.js';
 import { signUnsubscribeToken } from '../src/reminders/unsubscribe-token.js';
 
 interface Account {
@@ -247,7 +247,7 @@ describe('Giỗ reminders (integration)', () => {
 
     it('serves more recipients behind one address than a sign-in route would', async () => {
       const token = tokenFor(member.id);
-      for (let i = 0; i <= AUTH_PER_IP; i++) {
+      for (let i = 0; i <= STRICT_PER_IP; i++) {
         await http()
           .post('/reminders/unsubscribe')
           .query({ token })

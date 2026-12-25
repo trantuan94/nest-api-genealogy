@@ -13,20 +13,20 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { Env } from '../config/env.js';
 import { HtmlPage } from '../pages/html-page.js';
-import { AuthThrottle } from '../throttling/throttles.js';
+import { StrictThrottle } from '../throttling/throttles.js';
 import { UsersService } from '../users/users.service.js';
 import { confirmPage, donePage, invalidLinkPage } from './unsubscribe-pages.js';
 import { verifyUnsubscribeToken } from './unsubscribe-token.js';
 
 /**
- * Requests per IP per window: far above `AUTH_PER_IP`, since one-click POSTs
+ * Requests per IP per window: far above `STRICT_PER_IP`, since one-click POSTs
  * come from the mail provider's servers, many recipients behind one address.
  * The token cannot be guessed, so the limit bounds load, not guesses.
  */
 export const UNSUBSCRIBE_PER_IP = 300;
 
 const UnsubscribePage = () =>
-  applyDecorators(HtmlPage(), AuthThrottle({ perIp: UNSUBSCRIBE_PER_IP }));
+  applyDecorators(HtmlPage(), StrictThrottle({ perIp: UNSUBSCRIBE_PER_IP }));
 
 /**
  * The one-click unsubscribe link of a giỗ reminder: no sign-in, the signed

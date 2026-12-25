@@ -11,42 +11,44 @@ import {
 } from '@nestjs/throttler';
 import { normalizeEmail } from '../users/user.js';
 
-/** The window of every `@AuthThrottle` limit. */
-export const AUTH_WINDOW_MS = 15 * 60_000;
-/** Requests per IP per window on an `@AuthThrottle` route, unless it says otherwise. */
-export const AUTH_PER_IP = 20;
+/** The window of every `@StrictThrottle` limit. */
+export const STRICT_WINDOW_MS = 15 * 60_000;
+/** Requests per IP per window on an `@StrictThrottle` route, unless it says otherwise. */
+export const STRICT_PER_IP = 20;
 /** Requests per account per window, where a route counts per account. */
-export const AUTH_PER_ACCOUNT = 10;
+export const STRICT_PER_ACCOUNT = 10;
 
-export interface AuthThrottleOptions {
-  /** Requests per IP per window; `AUTH_PER_IP` when omitted. */
+export interface StrictThrottleOptions {
+  /** Requests per IP per window; `STRICT_PER_IP` when omitted. */
   perIp?: number;
   /**
-   * Also count per account, `AUTH_PER_ACCOUNT` a window: by the body's
+   * Also count per account, `STRICT_PER_ACCOUNT` a window: by the body's
    * `email` together with the IP (keyed on the email alone, anyone could
    * lock its owner out of signing in), or by the signed-in user.
    */
   perAccount?: 'email' | 'user';
 }
 
-const AUTH_THROTTLE = Symbol('auth-throttle');
+const STRICT_THROTTLE = Symbol('strict-throttle');
 
 /**
  * The stricter limits of a route that checks a credential, or that reads or
- * makes a whole file: `auth` per IP and, with `perAccount`, `account`. Both throttlers
+ * makes a whole file: `strict` per IP and, with `perAccount`, `account`. Both throttlers
  * skip every route without this decorator; `default` still applies to it.
  */
-export const AuthThrottle = (options: AuthThrottleOptions = {}) =>
+export const StrictThrottle = (options: StrictThrottleOptions = {}) =>
   applyDecorators(
-    SetMetadata(AUTH_THROTTLE, options),
+    SetMetadata(STRICT_THROTTLE, options),
     ...(options.perIp === undefined
       ? []
-      : [Throttle({ auth: { limit: options.perIp, ttl: AUTH_WINDOW_MS } })]),
+      : [
+          Throttle({ strict: { limit: options.perIp, ttl: STRICT_WINDOW_MS } }),
+        ]),
   );
 
-const authThrottleOf = (context: ExecutionContext) =>
-  Reflect.getMetadata(AUTH_THROTTLE, context.getHandler()) as
-    AuthThrottleOptions | undefined;
+const strictThrottleOf = (context: ExecutionContext) =>
+  Reflect.getMetadata(STRICT_THROTTLE, context.getHandler()) as
+    StrictThrottleOptions | undefined;
 
 interface TrackedRequest {
   ip?: string;
@@ -68,7 +70,7 @@ const emailOf = (req: TrackedRequest) =>
 
 const accountTracker = (
   req: TrackedRequest,
-  by: NonNullable<AuthThrottleOptions['perAccount']>,
+  by: NonNullable<StrictThrottleOptions['perAccount']>,
 ) =>
   by === 'user'
     ? `user:${req.user?.id}`
@@ -77,24 +79,24 @@ const accountTracker = (
 /**
  * - `default`: 100 requests a minute per IP and route, everywhere but where
  *   `@SkipThrottle()` says (the probes).
- * - `auth`: `AUTH_PER_IP` per IP and route a window, on `@AuthThrottle` routes.
- * - `account`: `AUTH_PER_ACCOUNT` per account and route a window, on the
- *   `@AuthThrottle({ perAccount })` ones.
+ * - `strict`: `STRICT_PER_IP` per IP and route a window, on `@StrictThrottle` routes.
+ * - `account`: `STRICT_PER_ACCOUNT` per account and route a window, on the
+ *   `@StrictThrottle({ perAccount })` ones.
  */
 export const THROTTLERS: ThrottlerOptions[] = [
   { name: 'default', ttl: 60_000, limit: 100 },
   {
-    name: 'auth',
-    ttl: AUTH_WINDOW_MS,
-    limit: AUTH_PER_IP,
-    skipIf: (context) => !authThrottleOf(context),
+    name: 'strict',
+    ttl: STRICT_WINDOW_MS,
+    limit: STRICT_PER_IP,
+    skipIf: (context) => !strictThrottleOf(context),
   },
   {
     name: 'account',
-    ttl: AUTH_WINDOW_MS,
-    limit: AUTH_PER_ACCOUNT,
-    skipIf: (context) => !authThrottleOf(context)?.perAccount,
+    ttl: STRICT_WINDOW_MS,
+    limit: STRICT_PER_ACCOUNT,
+    skipIf: (context) => !strictThrottleOf(context)?.perAccount,
     getTracker: (req, context) =>
-      accountTracker(req, authThrottleOf(context)!.perAccount!),
+      accountTracker(req, strictThrottleOf(context)!.perAccount!),
   },
 ];
