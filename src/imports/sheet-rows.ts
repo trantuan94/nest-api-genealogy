@@ -1,3 +1,4 @@
+import { resemblesPersonCode } from '../people/person-code.js';
 import { describeDate, readDateCell, readDateText } from './date-text.js';
 import type { RecordedDate } from '../events/event-date.js';
 import {
@@ -12,7 +13,6 @@ import {
   DEAD_WORDS,
   GENDER_WORDS,
   headerOf,
-  isTreeCode,
   NAME_COLUMNS,
   normalized,
   OTHER_HEADER,
@@ -342,7 +342,9 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
     const cell = cells[at.get('code')!];
     return isBlank(cell) ? null : String(cell).trim();
   };
-  const added = filled.filter(({ cells }) => !isTreeCode(codeOf(cells) ?? ''));
+  const added = filled.filter(
+    ({ cells }) => !resemblesPersonCode(codeOf(cells) ?? ''),
+  );
   if (filled.length === 0 || added.length > MAX_PEOPLE) {
     const message =
       filled.length === 0
@@ -370,7 +372,7 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
   });
   const recorded = filled.flatMap(({ cells, row }) => {
     const code = codeOf(cells);
-    if (code === null || !isTreeCode(code)) return [];
+    if (code === null || !resemblesPersonCode(code)) return [];
     const written = Object.fromEntries(
       [...at].map(([key, index]) => [key, writtenIn(cells[index])]),
     );

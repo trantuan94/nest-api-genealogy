@@ -1,6 +1,10 @@
 import { isExactlyBefore, todayInVietnam } from '../events/event-date.js';
 import type { PersonEventKind } from '../events/events.table.js';
-import { personCodeOf, personNumberOf } from '../people/person-code.js';
+import {
+  personCodeOf,
+  personNumberOf,
+  resemblesPersonCode,
+} from '../people/person-code.js';
 import {
   type Gender,
   type Lineage,
@@ -12,12 +16,7 @@ import {
   suggestPartnerLineage,
 } from '../tree/generations.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
-import {
-  type ColumnKey,
-  headerOf,
-  isTreeCode,
-  normalized,
-} from './sheet-columns.js';
+import { type ColumnKey, headerOf, normalized } from './sheet-columns.js';
 import type {
   RecordedRow,
   RowNote,
@@ -108,7 +107,9 @@ const comparable = (text: string) =>
   text.normalize('NFC').trim().replace(/\s+/g, ' ');
 
 const noOneCalled = (code: string) =>
-  `Không có ai mang mã ${code} trong cây (mã dạng P kèm số chỉ dùng cho người đã có)`;
+  personNumberOf(code) === undefined
+    ? `Mã ${code} chưa đúng cách ghi: mã của người đã có là P kèm số, viết liền, như P12`
+    : `Không có ai mang mã ${code} trong cây (mã dạng P kèm số chỉ dùng cho người đã có)`;
 
 const coupleKey = (a: string, b: string) => [a, b].sort().join(' ');
 
@@ -116,7 +117,8 @@ const coupleKey = (a: string, b: string) => [a, b].sort().join(' ');
  * Turns the sheet's rows into what is to be written, looking every code up
  * in the file and the tree. Pure: it writes nothing, and guesses nothing —
  * what a row leaves out stays unknown, with a warning where that is likely
- * a slip (ADR-0010). `errors` empty means the plan can be written.
+ * a slip (ADR-0010). `errors` empty means the plan can be written; with any,
+ * lineages and generations are only what the links that hold give.
  */
 export const planImport = (input: {
   rows: SheetPerson[];
@@ -124,6 +126,8 @@ export const planImport = (input: {
   recorded?: RecordedRow[];
   /** Those people as the export writes them now, by their number. */
   exported?: Map<number, Partial<Record<ColumnKey, string>>>;
+  /** Cells of the file could not be read, so what they said is missing. */
+  isMisread?: boolean;
   tree: CurrentTree;
   newId: () => string;
   now: Date;
@@ -150,6 +154,8 @@ class Planner {
   private readonly unions: UnionShape[] = [];
   private readonly children: ChildLink[] = [];
   private readonly lineages = new Map<string, Lineage>();
+  /** Every cell was read, every code led somewhere, nobody loops. */
+  private isWhole = true;
 
   constructor(private readonly input: Parameters<typeof planImport>[0]) {
     const { people, unions } = input.tree;
@@ -161,12 +167,16 @@ class Planner {
   plan(): ImportPlan {
     this.readCodes();
     this.lookUpRelatives();
-    // The tree's shape makes sense only once every code leads somewhere.
-    if (this.errors.length === 0) this.refuseLoops();
-    if (this.errors.length > 0) return this.result([]);
+    this.refuseLoops();
+    this.isWhole = this.errors.length === 0 && !this.input.isMisread;
+    // The rest is checked all the same, so that every error is told at once.
+    // But what a wrong cell meant to say is missing: what is merely likely, or
+    // not known, may only come of that, and is not told.
+    const told = this.warnings.length;
     this.makeUnions();
     const people = this.placePeople();
     this.checkBirthOrders();
+    if (!this.isWhole) this.warnings.length = told;
     this.checkLiving();
     return this.result(people);
   }
@@ -286,7 +296,7 @@ class Planner {
 
   private lookUp(sheet: SheetPerson, column: ColumnKey, code: string | null) {
     if (code === null) return undefined;
-    if (isTreeCode(code)) {
+    if (resemblesPersonCode(code)) {
       const { member, problem } = this.memberCalled(code);
       if (problem) this.fail(sheet, column, problem);
       return member && { id: member.id, member };
@@ -298,24 +308,22 @@ class Planner {
 
   private lookUpRelatives() {
     for (const { id, sheet } of this.added) {
-      const father = this.lookUp(sheet, 'father', sheet.father);
-      const mother = this.lookUp(sheet, 'mother', sheet.mother);
-      const spouse = this.lookUp(sheet, 'spouseOf', sheet.spouseOf);
-      for (const [column, someone] of [
-        ['father', father],
-        ['mother', mother],
-        ['spouseOf', spouse],
-      ] as const) {
-        if (someone?.id === id) this.fail(sheet, column, 'Là chính người này');
-      }
-      if (father && father.id === mother?.id) {
-        this.fail(sheet, 'mother', 'Cha và Mẹ là cùng một người');
-      }
+      const another = (column: 'father' | 'mother' | 'spouseOf') => {
+        const someone = this.lookUp(sheet, column, sheet[column]);
+        if (someone?.id !== id) return someone;
+        this.fail(sheet, column, 'Là chính người này');
+        return undefined;
+      };
+      const father = another('father');
+      const mother = another('mother');
+      const spouse = another('spouseOf');
       if (father) {
         this.fatherOf.set(id, father);
         this.settleGender(sheet, father, 'father');
       }
-      if (mother) {
+      if (mother && mother.id === father?.id) {
+        this.fail(sheet, 'mother', 'Cha và Mẹ là cùng một người');
+      } else if (mother) {
         this.motherOf.set(id, mother);
         this.settleGender(sheet, mother, 'mother');
       }
@@ -331,6 +339,7 @@ class Planner {
             'spouseOf',
             `Dòng ${spouse.sheet.row} đã ghi hai người này là vợ chồng: chỉ ghi ở một dòng`,
           );
+          this.spouseOf.delete(id);
         }
       }
     }
@@ -375,29 +384,37 @@ class Planner {
       : someone.member.fullName;
   }
 
-  /** Only the file's own people can loop: the tree's gain no parent here. */
+  /**
+   * Refuses each loop, on its first row. Only the file's own people can loop:
+   * the tree's gain no parent here.
+   */
   private refuseLoops() {
     const done = new Set<string>();
-    for (const start of this.added) {
-      const path = new Set<string>();
-      const visit = (id: string): boolean => {
-        if (done.has(id)) return false;
-        if (path.has(id)) return true;
-        path.add(id);
-        const loops = [this.fatherOf.get(id), this.motherOf.get(id)].some(
-          (parent) => parent?.sheet !== undefined && visit(parent.id),
-        );
-        done.add(id);
-        return loops;
-      };
-      if (visit(start.id)) {
+    const path: Someone[] = [];
+    const visit = (someone: Someone) => {
+      path.push(someone);
+      for (const parents of [this.fatherOf, this.motherOf]) {
+        const parent = parents.get(someone.id);
+        if (!parent?.sheet || done.has(parent.id)) continue;
+        const start = path.findIndex(({ id }) => id === parent.id);
+        if (start === -1) {
+          visit(parent);
+          continue;
+        }
+        const [first, ...others] = path
+          .slice(start)
+          .map(({ sheet }) => sheet!)
+          .sort((a, b) => a.row - b.row);
         this.fail(
-          start.sheet,
+          first!,
           null,
-          'Người này là tổ tiên của chính mình: xem lại cột Cha và Mẹ',
+          `Người này là tổ tiên của chính mình, qua dòng ${others.map(({ row }) => row).join(', ')}: xem lại cột Cha và Mẹ`,
         );
       }
-    }
+      path.pop();
+      done.add(someone.id);
+    };
+    for (const someone of this.added) if (!done.has(someone.id)) visit(someone);
   }
 
   // --- Unions ------------------------------------------------------------
@@ -545,7 +562,8 @@ class Planner {
       if (
         !roots.has(person.id) &&
         sheet.generation !== null &&
-        sheet.generation !== generation
+        sheet.generation !== generation &&
+        (generation !== null || this.isWhole)
       ) {
         this.fail(
           sheet,
@@ -785,9 +803,13 @@ class Planner {
     for (const child of children) {
       if (child.relation === 'step' && names.has(child.childId)) continue;
       const union = byId.get(child.unionId);
-      const father = [union?.partnerAId, union?.partnerBId]
-        .map((id) => (id ? this.members.get(id) : undefined))
-        .find((partner) => partner?.gender === 'male');
+      const partners = [union?.partnerAId, union?.partnerBId].flatMap(
+        (id) => (id && this.members.get(id)) || [],
+      );
+      // One whose gender nobody recorded may be the father the file names.
+      const father =
+        partners.find(({ gender }) => gender === 'male') ??
+        partners.find(({ gender }) => gender === 'unknown');
       if (father) names.set(child.childId, father.fullName);
     }
     return names;

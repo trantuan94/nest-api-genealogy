@@ -124,7 +124,7 @@ describe('Exports (integration)', () => {
   /** The template's own example: two wives, a leap month, an adoption. */
   const importExample = async () => {
     const example = (await sheetsOf(await importTemplate()))['Ví dụ']!;
-    await send(await workbook(example)).expect(200);
+    await send(await workbook(example)).expect(201);
     return example;
   };
 
@@ -176,7 +176,7 @@ describe('Exports (integration)', () => {
     await db.execute(
       sql`truncate app.imports, app.revisions, app.events, app.union_children, app.unions, app.branches, app.reminder_deliveries, app.person_names, app.people`,
     );
-    await send(await workbook(renamed(first, 'X'))).expect(200);
+    await send(await workbook(renamed(first, 'X'))).expect(201);
     const second = (await sheetsOf(await exportFile()))['Gia phả']!;
 
     const byName = (rows: Rows) => {
@@ -336,7 +336,7 @@ describe('Exports (integration)', () => {
         'Một đoạn tiểu sử. '.repeat(10),
       ]),
     ];
-    await send(await workbook(rows)).expect(200);
+    await send(await workbook(rows)).expect(201);
     const file = await exportFile();
     const { body } = await send(file, '?dryRun=true').expect(200);
     expect(body).toMatchObject({ counts: { people: 0 }, warnings: [] });
@@ -437,7 +437,7 @@ describe('Exports (integration)', () => {
           'Một đoạn tiểu sử. '.repeat(10),
         ]),
       ];
-      await send(await workbook(rows)).expect(200);
+      await send(await workbook(rows)).expect(201);
       let longest = 0;
       let last = performance.now();
       const beat = setInterval(() => {

@@ -253,10 +253,8 @@ describe('planImport', () => {
       [5, 'Cha', expect.stringContaining('là nữ')],
       [6, 'Cha', expect.stringContaining('chính người này')],
       [7, 'Mẹ', expect.stringContaining('cùng một người')],
-      [7, 'Mẹ', expect.stringContaining('là nam')],
-      [8, 'Mã', expect.stringContaining('P05')],
+      [8, 'Mã', expect.stringContaining('chưa đúng cách ghi')],
     ]);
-    expect(result.people).toEqual([]);
   });
 
   it('skips the row of someone deleted since the export was made', () => {
@@ -269,6 +267,45 @@ describe('planImport', () => {
       [2, 'Mã', expect.stringContaining('đã bị xoá')],
     ]);
     expect(result.people).toHaveLength(1);
+  });
+
+  it('tells every error at once, and none that only comes of another', () => {
+    const result = plan([
+      { code: 'A1', father: 'ZZ', generation: 4 },
+      { code: 'A2', birth: '1/1/1900', death: '1/1/1890', generation: 1 },
+      { code: 'A3', gender: 'Nam', generation: 1 },
+      { code: 'A4', father: 'A3', generation: 5, birthOrder: 1 },
+      // Its mother is missing, not unknown; its generation, not absent.
+      { code: 'A5', father: 'A3', mother: 'ZZ' },
+      { code: 'A6', gender: 'Nam', mother: 'ZZ' },
+      { code: 'A7', father: 'A6', generation: 3 },
+      { code: 'A8', gender: 'Nữ', spouseOf: 'A3' },
+    ]);
+    expect(messages(result.errors)).toEqual([
+      [2, 'Cha', expect.stringContaining('ZZ')],
+      [3, 'Mất', 'Mất trước khi sinh'],
+      [5, 'Đời', expect.stringContaining('đời 2')],
+      [6, 'Mẹ', expect.stringContaining('ZZ')],
+      [7, 'Mẹ', expect.stringContaining('ZZ')],
+    ]);
+    expect(result.warnings).toEqual([]);
+    expect(result.people).toHaveLength(8);
+  });
+
+  it('names those in a loop, not who descends from them, and each loop once', () => {
+    const { errors, people } = plan([
+      { code: 'A1', father: 'A2' },
+      { code: 'A2', father: 'A3' },
+      { code: 'A3', father: 'A2', mother: 'A4' },
+      { code: 'A4', gender: 'Nữ' },
+      { code: 'B1', father: 'B2' },
+      { code: 'B2', father: 'B1', birth: '1900', death: '1890' },
+    ]);
+    expect(messages(errors)).toEqual([
+      [3, null, expect.stringContaining('qua dòng 4:')],
+      [6, null, expect.stringContaining('qua dòng 7:')],
+    ]);
+    expect(people).toHaveLength(6);
   });
 
   it('refuses a loop of ancestors, and a couple written twice', () => {
@@ -368,6 +405,24 @@ describe('planImport', () => {
         sameAsRow: 4,
       },
     ]);
+  });
+
+  it('finds the child of a father whose gender was never recorded', () => {
+    const son = { number: 2, fullName: 'Nguyễn Văn An' };
+    const duplicatesWith = (partnerBId: string | null) =>
+      plan([{ code: 'A1', name: 'Văn An', father: 'P1' }], {
+        people: [
+          member({ number: 1, gender: 'unknown' }),
+          member(son),
+          member({ number: 3, gender: 'female', fullName: 'Trần Thị B' }),
+        ],
+        unions: [{ id: 'u1', partnerAId: 'p1', partnerBId, order: 1 }],
+        children: [
+          { unionId: 'u1', childId: 'p2', relation: 'birth', birthOrder: 1 },
+        ],
+      }).duplicates;
+    expect(duplicatesWith(null)).toMatchObject([{ sameAs: 'P2' }]);
+    expect(duplicatesWith('p3')).toMatchObject([{ sameAs: 'P2' }]);
   });
 
   it('compares nobody with a deleted person: an import undone is sent again', () => {

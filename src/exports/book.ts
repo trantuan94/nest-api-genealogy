@@ -146,10 +146,11 @@ class Composer {
 
     const unplaced = this.ordered(byGeneration.get(null) ?? [], new Map());
     const entries = unplaced.map((person) => this.entryOf(person));
-    // Married to nobody the book names: recorded, and yet to be linked.
+    // Recorded, and yet to be linked: married to nobody the book names, or
+    // outside the line with no family to say how.
     for (const person of this.byNumber(this.tree.people)) {
       if (
-        person.lineage === 'spouse' &&
+        (person.lineage === 'spouse' || this.isUnlinked(person)) &&
         this.isIncluded(person) &&
         !this.introduced.has(person)
       ) {
@@ -168,6 +169,10 @@ class Composer {
 
   private isIncluded(person: ExportPerson) {
     return !this.only || this.only.has(person.id);
+  }
+
+  private isUnlinked({ id }: ExportPerson) {
+    return !this.unionsOf.has(id) && !this.linksOf.has(id);
   }
 
   private byNumber(people: ExportPerson[]) {

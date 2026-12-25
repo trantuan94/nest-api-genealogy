@@ -10,3 +10,10 @@ export const personNumberOf = (code: string): number | undefined => {
   const [, digits] = /^P([1-9]\d{0,8})$/i.exec(code.trim()) ?? [];
   return digits === undefined ? undefined : Number(digits);
 };
+
+/**
+ * Whether a text means a person's code, `P 12` and `P012` included: those name
+ * nobody (`personNumberOf`), but may not be given to someone new either.
+ */
+export const resemblesPersonCode = (text: string): boolean =>
+  /^P\s*\d+$/i.test(text.trim());

@@ -287,13 +287,14 @@ describe('composeBook', () => {
         person(1, 'Lạc', { generation: null }),
         person(2, 'Tổ'),
         person(3, 'Thị Lẻ', wife),
+        person(4, 'Ngoài', { lineage: 'out', generation: null }),
       ],
     });
     expect(titles(book)).toEqual([
       ['Đời thứ 1', 'P2. Nguyễn Tổ'],
-      ['Chưa xếp đời', 'P1. Nguyễn Lạc', 'P3. Trần Thị Lẻ'],
+      ['Chưa xếp đời', 'P1. Nguyễn Lạc', 'P3. Trần Thị Lẻ', 'P4. Nguyễn Ngoài'],
     ]);
-    expect(book.counts).toEqual({ people: 3, generations: 1 });
+    expect(book.counts).toEqual({ people: 4, generations: 1 });
   });
 
   it('keeps to the people of a branch', () => {

@@ -96,7 +96,7 @@ Someone who signs in. An Account is not a Person, though it may be linked to the
 _Avoid_: user (in prose), member
 
 **Role**:
-What an Account may do, each including the one before: _member_ reads the tree, _editor_ also changes it and approves registrations, _admin_ also deletes, restores, and administers Accounts.
+What an Account may do, each including the one before: _member_ reads the tree and its Book, _editor_ also changes it, exports it and approves registrations, _admin_ also deletes, restores, imports and undoes Imports, and administers Accounts.
 
 **Pending account**:
 An Account that has registered and awaits approval; it may sign in but read nothing of the tree.
