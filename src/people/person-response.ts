@@ -7,6 +7,7 @@ import {
   SENSITIVE_FIELDS,
 } from './person.js';
 import { personCodeOf } from './person-code.js';
+import { entriesOf } from '../revisions/revision-entry.js';
 
 /**
  * A person as an editor sees it, without timestamps: what a revision stores
@@ -35,6 +36,7 @@ export const toPersonSnapshot = (person: Person) => ({
   })),
 });
 export type PersonSnapshot = ReturnType<typeof toPersonSnapshot>;
+export const personHistory = entriesOf('person', toPersonSnapshot);
 
 /** An editor's view: everything. */
 export const FULL_VIEW: PersonVisibility = { sensitive: true, account: true };

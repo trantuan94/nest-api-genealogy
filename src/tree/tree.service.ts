@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { isDeepStrictEqual } from 'node:util';
 import { and, inArray, isNull } from 'drizzle-orm';
 import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
@@ -14,7 +13,7 @@ import { PeopleService } from '../people/people.service.js';
 import { people } from '../people/people.table.js';
 import type { Person } from '../people/person.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
-import type { RevisionAction } from '../revisions/revisions.table.js';
+import { entriesOf } from '../revisions/revision-entry.js';
 import { suggestChildLineage, suggestPartnerLineage } from './generations.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { TreeGenerations } from './tree-generations.js';
@@ -39,6 +38,8 @@ export const toUnionSnapshot = (union: Union) => ({
     birthOrder: child.birthOrder,
   })),
 });
+
+export const unionHistory = entriesOf('union', toUnionSnapshot);
 
 const partnersOf = (union: Pick<Union, 'partnerAId' | 'partnerBId'>) =>
   union.partnerBId ? [union.partnerAId, union.partnerBId] : [union.partnerAId];
@@ -73,7 +74,7 @@ export class TreeService {
     const id = await this.structural(context, async (tx) => {
       await this.assertLive(tx, partnersOf(input));
       const union = await this.insertUnion(tx, input);
-      await this.recordUnion(tx, 'create', null, union, context);
+      await this.revisions.record(tx, unionHistory.created(union), context);
       return union.id;
     });
     return this.getUnion(id);
@@ -105,11 +106,9 @@ export class TreeService {
       } catch (error) {
         throw this.coupleTaken(error);
       }
-      await this.recordUnion(
+      await this.revisions.record(
         tx,
-        'update',
-        union,
-        await this.relock(tx, id),
+        unionHistory.updated(union, await this.relock(tx, id)),
         context,
       );
     });
@@ -130,7 +129,7 @@ export class TreeService {
         throw new ConflictException('This union has events: delete them first');
       }
       await this.tree.deleteUnion(id, tx);
-      await this.recordUnion(tx, 'delete', union, null, context);
+      await this.revisions.record(tx, unionHistory.deleted(union), context);
     });
   }
 
@@ -150,11 +149,9 @@ export class TreeService {
       await this.assertLive(tx, [personId]);
       await this.assertNoCycle(tx, partnersOf(union), [personId]);
       await this.linkChild(tx, unionId, personId, input);
-      await this.recordUnion(
+      await this.revisions.record(
         tx,
-        'update',
-        union,
-        await this.relock(tx, unionId),
+        unionHistory.updated(union, await this.relock(tx, unionId)),
         context,
       );
     });
@@ -171,11 +168,9 @@ export class TreeService {
       if (!(await this.tree.removeChild(unionId, personId, tx))) {
         throw new NotFoundException('This person is not a child of the union');
       }
-      await this.recordUnion(
+      await this.revisions.record(
         tx,
-        'update',
-        union,
-        await this.relock(tx, unionId),
+        unionHistory.updated(union, await this.relock(tx, unionId)),
         context,
       );
     });
@@ -208,11 +203,9 @@ export class TreeService {
         context,
       );
       await this.linkChild(tx, union.id, child.id, { relation, birthOrder });
-      await this.recordUnion(
+      await this.revisions.record(
         tx,
-        'update',
-        union,
-        await this.relock(tx, union.id),
+        unionHistory.updated(union, await this.relock(tx, union.id)),
         context,
       );
       return { personId: child.id, unionId: union.id };
@@ -242,7 +235,7 @@ export class TreeService {
         partnerBId: spouse.id,
         order,
       });
-      await this.recordUnion(tx, 'create', null, union, context);
+      await this.revisions.record(tx, unionHistory.created(union), context);
       return { personId: spouse.id, unionId: union.id };
     });
     return {
@@ -315,7 +308,7 @@ export class TreeService {
       partnerBId: null,
       order: 1,
     });
-    await this.recordUnion(tx, 'create', null, created, context);
+    await this.revisions.record(tx, unionHistory.created(created), context);
     return created;
   }
 
@@ -383,34 +376,5 @@ export class TreeService {
 
   private async relock(tx: DrizzleTx, id: string): Promise<Union> {
     return (await this.tree.findUnion(id, tx))!;
-  }
-
-  private async recordUnion(
-    tx: DrizzleTx,
-    action: RevisionAction,
-    before: Union | null,
-    after: Union | null,
-    context: ChangeContext,
-  ): Promise<void> {
-    const snapshots = {
-      before: before && toUnionSnapshot(before),
-      after: after && toUnionSnapshot(after),
-    };
-    if (
-      action === 'update' &&
-      isDeepStrictEqual(snapshots.before, snapshots.after)
-    ) {
-      return;
-    }
-    await this.revisions.record(
-      tx,
-      {
-        entity: 'union',
-        entityId: (before ?? after)!.id,
-        action,
-        ...snapshots,
-      },
-      context,
-    );
   }
 }
