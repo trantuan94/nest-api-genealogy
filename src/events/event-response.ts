@@ -1,3 +1,4 @@
+import { entriesOf } from '../revisions/revision-entry.js';
 import { type RecordedDate, withoutDayParts } from './event-date.js';
 import type { EventRow } from './events.repository.js';
 
@@ -26,6 +27,7 @@ export const toEventSnapshot = (event: EventRow) => ({
   notes: event.notes,
 });
 export type EventSnapshot = ReturnType<typeof toEventSnapshot>;
+export const eventHistory = entriesOf('event', toEventSnapshot);
 
 /**
  * A birth as a reader who may not see a living person's sensitive fields

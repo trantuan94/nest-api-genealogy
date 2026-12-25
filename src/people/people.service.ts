@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type {
   PaginatedResult,
@@ -32,7 +31,7 @@ import type {
 } from './people.schemas.js';
 import { type Lineage, people } from './people.table.js';
 import type { Person, PersonName, PersonRow } from './person.js';
-import { toPersonSnapshot } from './person-response.js';
+import { personHistory } from './person-response.js';
 
 export interface PeopleQuery extends Pagination {
   searchKey?: string;
@@ -80,6 +79,9 @@ export interface PersonToLink {
 export interface AccountLink extends PersonToLink {
   accountId: string;
 }
+
+/** What `change` does to a person, as `personHistory` calls it. */
+type Change = 'updated' | 'deleted' | 'restored';
 
 @Injectable()
 export class PeopleService {
@@ -153,17 +155,7 @@ export class PeopleService {
     const row = await this.people.insert(fields, tx);
     await this.people.replaceNames(row.id, namesFrom(names), tx);
     const created = await this.read(row, tx);
-    await this.revisions.record(
-      tx,
-      {
-        entity: 'person',
-        entityId: row.id,
-        action: 'create',
-        before: null,
-        after: toPersonSnapshot(created),
-      },
-      context,
-    );
+    await this.revisions.record(tx, personHistory.created(created), context);
     return created;
   }
 
@@ -182,7 +174,7 @@ export class PeopleService {
     return this.change(
       id,
       'live',
-      'update',
+      'updated',
       context,
       async (tx) => {
         if (patch.generation !== undefined) {
@@ -217,7 +209,7 @@ export class PeopleService {
     names: PersonNamesInput,
     context: ChangeContext,
   ): Promise<Person> {
-    return this.change(id, 'live', 'update', context, async (tx) => {
+    return this.change(id, 'live', 'updated', context, async (tx) => {
       await this.people.replaceNames(id, namesFrom(names), tx);
     });
   }
@@ -231,7 +223,7 @@ export class PeopleService {
     id: string,
     context: ChangeContext,
   ): Promise<void> {
-    await this.changeIn(tx, id, 'live', 'update', context, async () => {
+    await this.changeIn(tx, id, 'live', 'updated', context, async () => {
       await this.people.updateById(id, { isLiving: false }, tx);
     });
   }
@@ -272,7 +264,7 @@ export class PeopleService {
         tx,
         personId,
         'live',
-        'update',
+        'updated',
         context,
         async (locked) => {
           if (!locked.isLiving) {
@@ -307,7 +299,7 @@ export class PeopleService {
     await this.people.transaction(async (tx) => {
       const linked = await this.people.lockLinked(accountId, tx);
       if (!linked) return;
-      await this.changeIn(tx, linked.id, 'live', 'update', context, () =>
+      await this.changeIn(tx, linked.id, 'live', 'updated', context, () =>
         this.people.updateById(linked.id, { accountId: null }, tx).then(),
       );
     });
@@ -328,7 +320,7 @@ export class PeopleService {
       // the write: the change lands on the person still linked, or none.
       const linked = await this.people.lockLinked(accountId, tx);
       if (!linked) throw notLinked();
-      return this.changeIn(tx, linked.id, 'live', 'update', context, () =>
+      return this.changeIn(tx, linked.id, 'live', 'updated', context, () =>
         this.people.updateById(linked.id, patch, tx).then(),
       );
     });
@@ -336,7 +328,7 @@ export class PeopleService {
 
   /** Soft: the row stays, out of every read but an admin's, and unlinked. */
   async remove(id: string, context: ChangeContext): Promise<void> {
-    await this.change(id, 'live', 'delete', context, async (tx) => {
+    await this.change(id, 'live', 'deleted', context, async (tx) => {
       // Under the person's lock, which founding a branch takes too.
       if (await this.branches.foundedBy(id, tx)) {
         throw new ConflictException(
@@ -357,7 +349,7 @@ export class PeopleService {
       return await this.change(
         id,
         'deleted',
-        'restore',
+        'restored',
         context,
         async (tx) => {
           await this.people.updateById(id, { deletedAt: null }, tx);
@@ -391,7 +383,7 @@ export class PeopleService {
   private change(
     id: string,
     presence: Presence,
-    action: 'update' | 'delete' | 'restore',
+    action: Change,
     context: ChangeContext,
     write: (tx: DrizzleTx) => Promise<void>,
     { structural = false } = {},
@@ -418,26 +410,18 @@ export class PeopleService {
     tx: DrizzleTx,
     id: string,
     presence: Presence,
-    action: 'update' | 'delete' | 'restore',
+    action: Change,
     context: ChangeContext,
     write: (locked: PersonRow) => Promise<void>,
   ): Promise<Person> {
     const locked = await this.people.lock(id, presence, tx);
     if (!locked) throw new NotFoundException(NOT_FOUND);
-    const before = toPersonSnapshot(await this.read(locked, tx));
+    const before = await this.read(locked, tx);
     await write(locked);
     const current = await this.read((await this.people.findById(id, tx))!, tx);
-    const after = toPersonSnapshot(current);
-    if (action === 'update' && isDeepStrictEqual(before, after)) return current;
     await this.revisions.record(
       tx,
-      {
-        entity: 'person',
-        entityId: id,
-        action,
-        before,
-        after: action === 'delete' ? null : after,
-      },
+      personHistory[action](before, current),
       context,
     );
     return current;

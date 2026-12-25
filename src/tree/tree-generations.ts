@@ -3,8 +3,9 @@ import { asc, inArray } from 'drizzle-orm';
 import type { DrizzleTx } from '../database/database.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { MAX_GENERATION, people } from '../people/people.table.js';
-import { toPersonSnapshot } from '../people/person-response.js';
+import { personHistory } from '../people/person-response.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
+import type { RevisionEntry } from '../revisions/revision-entry.js';
 import { computeGenerations } from './generations.js';
 import { TreeRepository } from './tree.repository.js';
 
@@ -49,6 +50,7 @@ export class TreeGenerations {
       .orderBy(asc(people.id))
       .for('update');
     const names = await this.people.namesOf(ids, tx);
+    const entries: RevisionEntry[] = [];
     for (const row of rows) {
       const { id } = row;
       const generation = generationOf.get(id) ?? null;
@@ -57,19 +59,10 @@ export class TreeGenerations {
           `This would put someone past generation ${MAX_GENERATION}`,
         );
       }
-      const before = toPersonSnapshot({ ...row, names: names.get(id) ?? [] });
+      const before = { ...row, names: names.get(id) ?? [] };
       await this.people.updateById(id, { generation }, tx);
-      await this.revisions.record(
-        tx,
-        {
-          entity: 'person',
-          entityId: id,
-          action: 'update',
-          before,
-          after: { ...before, generation },
-        },
-        context,
-      );
+      entries.push(personHistory.updated(before, { ...before, generation }));
     }
+    await this.revisions.record(tx, entries, context);
   }
 }

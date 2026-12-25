@@ -8,6 +8,7 @@ import type {
 import { inBatches } from '../database/batches.js';
 import type { Database, DrizzleTx } from '../database/database.js';
 import { users } from '../users/users.table.js';
+import { isChange, type RevisionEntry } from './revision-entry.js';
 import {
   type RevisionAction,
   type RevisionEntity,
@@ -18,14 +19,6 @@ import {
 export interface ChangeContext {
   actorId: string;
   requestId: string | undefined;
-}
-
-export interface RevisionEntry {
-  entity: RevisionEntity;
-  entityId: string;
-  action: RevisionAction;
-  before: object | null;
-  after: object | null;
 }
 
 export interface Revision {
@@ -41,26 +34,23 @@ export interface Revision {
 /**
  * The history of the genealogy. `record` takes the writer's transaction and
  * nothing else can: a change and its revision commit together or not at all.
+ * What locks and reads a thing before and after is the writer's.
  */
 @Injectable()
 export class Revisions {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
+  /**
+   * Records the changes, one or many; an update that changed nothing is left
+   * out. The entries come of the kind's own history (`personHistory`).
+   */
   async record(
     tx: DrizzleTx,
-    entry: RevisionEntry,
-    context: ChangeContext,
-  ): Promise<void> {
-    await this.recordAll(tx, [entry], context);
-  }
-
-  /** `record`, for many changes at once: an import's. */
-  async recordAll(
-    tx: DrizzleTx,
-    entries: RevisionEntry[],
+    entries: RevisionEntry | RevisionEntry[],
     { actorId, requestId }: ChangeContext,
   ): Promise<void> {
-    for (const batch of inBatches(entries)) {
+    const changes = [entries].flat().filter(isChange);
+    for (const batch of inBatches(changes)) {
       await tx.insert(revisions).values(
         batch.map((entry) => ({
           entityType: entry.entity,

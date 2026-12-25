@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { isDeepStrictEqual } from 'node:util';
 import type {
   PaginatedResult,
   Pagination,
@@ -21,7 +20,7 @@ import {
 } from '../revisions/revisions.js';
 import { TreeRepository } from '../tree/tree.repository.js';
 import { isExactlyBefore, type RecordedDate, sortKeyOf } from './event-date.js';
-import { dateOf, toEventSnapshot } from './event-response.js';
+import { dateOf, eventHistory } from './event-response.js';
 import {
   type EventOwner,
   type EventRow,
@@ -132,7 +131,7 @@ export class EventsService {
         }
         throw error;
       }
-      await this.record(tx, 'create', null, created, context);
+      await this.revisions.record(tx, eventHistory.created(created), context);
       if (created.kind === 'death') {
         await this.peopleService.markDeadIn(tx, created.personId!, context);
       }
@@ -155,7 +154,7 @@ export class EventsService {
           patch.date,
         );
       }
-      const updated = await this.events.updateById(
+      const updated = (await this.events.updateById(
         id,
         {
           ...(patch.date ? dateColumns(patch.date) : {}),
@@ -163,13 +162,13 @@ export class EventsService {
           ...(patch.notes !== undefined ? { notes: patch.notes ?? null } : {}),
         },
         tx,
+      ))!;
+      await this.revisions.record(
+        tx,
+        eventHistory.updated(locked, updated),
+        context,
       );
-      if (
-        !isDeepStrictEqual(toEventSnapshot(locked), toEventSnapshot(updated!))
-      ) {
-        await this.record(tx, 'update', locked, updated!, context);
-      }
-      return updated!;
+      return updated;
     });
   }
 
@@ -177,7 +176,7 @@ export class EventsService {
   async remove(id: string, context: ChangeContext): Promise<void> {
     await this.change(id, async (tx, locked) => {
       await this.events.deleteById(id, tx);
-      await this.record(tx, 'delete', locked, null, context);
+      await this.revisions.record(tx, eventHistory.deleted(locked), context);
       return locked;
     });
   }
@@ -253,25 +252,5 @@ export class EventsService {
     if (isExactlyBefore(death, birth)) {
       throw new BadRequestException('A death cannot be before the birth');
     }
-  }
-
-  private record(
-    tx: DrizzleTx,
-    action: 'create' | 'update' | 'delete',
-    before: EventRow | null,
-    after: EventRow | null,
-    context: ChangeContext,
-  ): Promise<void> {
-    return this.revisions.record(
-      tx,
-      {
-        entity: 'event',
-        entityId: (after ?? before)!.id,
-        action,
-        before: before && toEventSnapshot(before),
-        after: after && toEventSnapshot(after),
-      },
-      context,
-    );
   }
 }

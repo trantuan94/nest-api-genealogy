@@ -4,12 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { isDeepStrictEqual } from 'node:util';
 import type {
   PaginatedResult,
   Pagination,
 } from '../database/base-pg.repository.js';
-import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { PeopleService } from '../people/people.service.js';
@@ -20,6 +18,7 @@ import {
   type Revision,
   Revisions,
 } from '../revisions/revisions.js';
+import { entriesOf } from '../revisions/revision-entry.js';
 import { TreeRepository } from '../tree/tree.repository.js';
 import { computeMembership, type Membership } from './branch-membership.js';
 import { BranchesRepository } from './branches.repository.js';
@@ -35,6 +34,7 @@ export const toBranchSnapshot = (branch: BranchRow) => ({
   order: branch.order,
   notes: branch.notes,
 });
+const branchHistory = entriesOf('branch', toBranchSnapshot);
 
 export interface BranchView {
   branch: BranchRow;
@@ -141,7 +141,7 @@ export class BranchesService {
         }
         throw error;
       }
-      await this.record(tx, 'create', null, created, context);
+      await this.revisions.record(tx, branchHistory.created(created), context);
       return created;
     });
   }
@@ -163,11 +163,11 @@ export class BranchesService {
         },
         tx,
       ))!;
-      if (
-        !isDeepStrictEqual(toBranchSnapshot(locked), toBranchSnapshot(updated))
-      ) {
-        await this.record(tx, 'update', locked, updated, context);
-      }
+      await this.revisions.record(
+        tx,
+        branchHistory.updated(locked, updated),
+        context,
+      );
       return updated;
     });
   }
@@ -178,7 +178,7 @@ export class BranchesService {
       const locked = await this.branches.lock(id, tx);
       if (!locked) throw new NotFoundException(NOT_FOUND);
       await this.branches.deleteById(id, tx);
-      await this.record(tx, 'delete', locked, null, context);
+      await this.revisions.record(tx, branchHistory.deleted(locked), context);
     });
   }
 
@@ -211,26 +211,6 @@ export class BranchesService {
         deleted,
       };
     });
-  }
-
-  private record(
-    tx: DrizzleTx,
-    action: 'create' | 'update' | 'delete',
-    before: BranchRow | null,
-    after: BranchRow | null,
-    context: ChangeContext,
-  ): Promise<void> {
-    return this.revisions.record(
-      tx,
-      {
-        entity: 'branch',
-        entityId: (after ?? before)!.id,
-        action,
-        before: before && toBranchSnapshot(before),
-        after: after && toBranchSnapshot(after),
-      },
-      context,
-    );
   }
 }
 

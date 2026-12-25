@@ -11,22 +11,19 @@ import { branches } from '../branches/branches.table.js';
 import type { Pagination } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
-import { toEventSnapshot } from '../events/event-response.js';
+import { eventHistory } from '../events/event-response.js';
 import type { ExportRow } from '../sheet/person-rows.js';
 import { ExportsService } from '../exports/exports.service.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { people } from '../people/people.table.js';
 import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf, type PersonRow } from '../people/person.js';
-import { toPersonSnapshot } from '../people/person-response.js';
-import {
-  type ChangeContext,
-  type RevisionEntry,
-  Revisions,
-} from '../revisions/revisions.js';
+import { personHistory } from '../people/person-response.js';
+import { type ChangeContext, Revisions } from '../revisions/revisions.js';
 import { TreeGenerations } from '../tree/tree-generations.js';
 import { TreeRepository, type Union } from '../tree/tree.repository.js';
-import { toUnionSnapshot } from '../tree/tree.service.js';
+import type { RevisionEntry } from '../revisions/revision-entry.js';
+import { unionHistory } from '../tree/tree.service.js';
 import {
   type ChildLink,
   type CurrentTree,
@@ -296,33 +293,13 @@ export class ImportsService {
     await this.imports.insertChildren(plan.children, tx);
     const events = await this.imports.insertEvents(plan.events, tx);
 
-    await this.revisions.recordAll(
+    await this.revisions.record(
       tx,
       [
-        ...added.map((person): RevisionEntry => ({
-          entity: 'person',
-          entityId: person.id,
-          action: 'create',
-          before: null,
-          after: toPersonSnapshot(person),
-        })),
-        ...(await this.tree.findUnions([...own], tx)).map(
-          (union): RevisionEntry => ({
-            entity: 'union',
-            entityId: union.id,
-            action: 'create',
-            before: null,
-            after: toUnionSnapshot(union),
-          }),
-        ),
+        ...added.map(personHistory.created),
+        ...(await this.tree.findUnions([...own], tx)).map(unionHistory.created),
         ...(await this.unionUpdates(tx, before)),
-        ...events.map((event): RevisionEntry => ({
-          entity: 'event',
-          entityId: event.id,
-          action: 'create',
-          before: null,
-          after: toEventSnapshot(event),
-        })),
+        ...events.map(eventHistory.created),
       ],
       context,
     );
@@ -354,13 +331,9 @@ export class ImportsService {
         )
       ).map((union) => [union.id, union]),
     );
-    return before.map((union) => ({
-      entity: 'union',
-      entityId: union.id,
-      action: 'update',
-      before: toUnionSnapshot(union),
-      after: toUnionSnapshot(after.get(union.id)!),
-    }));
+    return before.map((union) =>
+      unionHistory.updated(union, after.get(union.id)!),
+    );
   }
 
   /** 409 unless all the import made is as it made it, with nothing added. */
@@ -459,31 +432,15 @@ export class ImportsService {
 
     await this.imports.removeItems({ personIds, unionIds, eventIds }, tx);
 
-    await this.revisions.recordAll(
+    await this.revisions.record(
       tx,
       [
-        ...events.map((event): RevisionEntry => ({
-          entity: 'event',
-          entityId: event.id,
-          action: 'delete',
-          before: toEventSnapshot(event),
-          after: null,
-        })),
-        ...own.map((union): RevisionEntry => ({
-          entity: 'union',
-          entityId: union.id,
-          action: 'delete',
-          before: toUnionSnapshot(union),
-          after: null,
-        })),
+        ...events.map(eventHistory.deleted),
+        ...own.map(unionHistory.deleted),
         ...(await this.unionUpdates(tx, extended)),
-        ...rows.map((row): RevisionEntry => ({
-          entity: 'person',
-          entityId: row.id,
-          action: 'delete',
-          before: toPersonSnapshot({ ...row, names: names.get(row.id) ?? [] }),
-          after: null,
-        })),
+        ...rows.map((row) =>
+          personHistory.deleted({ ...row, names: names.get(row.id) ?? [] }),
+        ),
       ],
       context,
     );
