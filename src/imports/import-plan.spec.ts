@@ -1,4 +1,5 @@
 import {
+  type ChildLink,
   type CurrentTree,
   type ImportPlan,
   planImport,
@@ -589,6 +590,42 @@ describe('planImport', () => {
       { row: 3, sameAs: 'P2' },
     ]);
   });
+
+  it.each<[ChildLink['relation'], ChildLink['relation'], string[]]>([
+    ['birth', 'adopted', ['P1', 'P2']],
+    ['adopted', 'birth', ['P1', 'P2']],
+    ['birth', 'step', ['P1']],
+    ['step', 'birth', ['P2']],
+    ['step', 'step', ['P1', 'P2']],
+  ])(
+    'finds the child of any father in the line, or else of a step one, by %s of one and %s of another',
+    (first, second, found) => {
+      const links = (['u1', 'u2'] as const).map((unionId, index) => ({
+        unionId,
+        childId: 'p3',
+        relation: [first, second][index]!,
+        birthOrder: 1,
+      }));
+      for (const children of [links, links.toReversed()]) {
+        const matched = ['P1', 'P2'].filter(
+          (father) =>
+            plan([{ code: 'A1', name: 'Văn An', father }], {
+              people: [
+                member({ number: 1 }),
+                member({ number: 2 }),
+                member({ number: 3, fullName: 'Nguyễn Văn An' }),
+              ],
+              unions: [
+                { id: 'u1', partnerAId: 'p1', partnerBId: null, order: 1 },
+                { id: 'u2', partnerAId: 'p2', partnerBId: null, order: 1 },
+              ],
+              children,
+            }).duplicates.length > 0,
+        );
+        expect(matched).toEqual(found);
+      }
+    },
+  );
 
   it('compares nobody by a name or a year that was misread', () => {
     const { duplicates } = planMisread(

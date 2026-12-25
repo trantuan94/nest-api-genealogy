@@ -15,6 +15,7 @@ import {
   suggestChildLineage,
   suggestPartnerLineage,
 } from '../tree/generations.js';
+import { parentsIn } from '../tree/parents.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
 import { findLoops } from './loops.js';
 import { type ColumnKey, headerOf, normalized } from './sheet-columns.js';
@@ -153,7 +154,6 @@ class Planner {
   private readonly errors: RowNote[] = [];
   private readonly warnings: RowNote[] = [];
 
-  private readonly members: Map<string, TreeMember>;
   private readonly byNumber: Map<number, TreeMember>;
   private readonly added: { id: string; sheet: SheetPerson }[] = [];
   private readonly byCode = new Map<string, Someone>();
@@ -179,7 +179,6 @@ class Planner {
 
   constructor(private readonly input: Parameters<typeof planImport>[0]) {
     const { people, unions } = input.tree;
-    this.members = new Map(people.map((person) => [person.id, person]));
     this.byNumber = new Map(people.map((person) => [person.number, person]));
     for (const union of unions) this.addToIndex(union);
     for (const sheet of input.rows) {
@@ -873,14 +872,15 @@ class Planner {
             father === undefined ? null : normalized(father),
             birthYear,
           ]);
-    const fathers = this.fatherNamesInTree();
+    const fathersOf = this.fatherNamesInTree();
     const seen = new Map<
       string,
       { sameAs: string; sameAsRow: number | null }
     >();
     for (const member of this.input.tree.people) {
       if (member.isDeleted) continue;
-      for (const father of fathers.get(member.id) ?? [undefined]) {
+      const fathers = fathersOf(member.id);
+      for (const father of fathers.length > 0 ? fathers : [undefined]) {
         const key = keyOf(member.fullName, father, member.birthYear);
         if (!key) continue;
         seen.set(key, { sameAs: personCodeOf(member.number), sameAsRow: null });
@@ -916,29 +916,23 @@ class Planner {
     });
   }
 
-  /** More than one where nobody recorded which parent is the father. */
-  private fatherNamesInTree(): Map<string, string[]> {
-    const { unions, children } = this.input.tree;
-    const byId = new Map(unions.map((union) => [union.id, union]));
-    const names = new Map<string, string[]>();
-    for (const child of children) {
-      if (child.relation === 'step' && names.has(child.childId)) continue;
-      const union = byId.get(child.unionId);
-      const partners = [union?.partnerAId, union?.partnerBId].flatMap(
-        (id) => (id && this.members.get(id)) || [],
+  /**
+   * Every father by birth or adoption, since the file may name either; a
+   * step one where there is no other. Both parents where nobody recorded
+   * which is the father.
+   */
+  private fatherNamesInTree(): (personId: string) => string[] {
+    const parentsOf = parentsIn(this.input.tree);
+    return (personId) => {
+      const fathers = parentsOf(personId).flatMap((pair) =>
+        (pair.isFatherUnsure ? pair.parents : [pair.father ?? []].flat()).map(
+          ({ fullName }) => ({ fullName, isStep: pair.relation === 'step' }),
+        ),
       );
-      const men = partners.filter(({ gender }) => gender === 'male');
-      const fathers =
-        men.length > 0
-          ? men
-          : partners.filter(({ gender }) => gender === 'unknown');
-      if (fathers.length > 0) {
-        names.set(
-          child.childId,
-          fathers.map(({ fullName }) => fullName),
-        );
-      }
-    }
-    return names;
+      const inLine = fathers.filter(({ isStep }) => !isStep);
+      return (inLine.length > 0 ? inLine : fathers).map(
+        ({ fullName }) => fullName,
+      );
+    };
   }
 }

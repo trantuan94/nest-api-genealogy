@@ -2,6 +2,7 @@ import { deathLunarDay } from '../events/event-date.js';
 import { writeDateText } from '../imports/date-text.js';
 import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf } from '../people/person.js';
+import { parentsIn } from '../tree/parents.js';
 import {
   type ExportEvent,
   type ExportPerson,
@@ -103,6 +104,7 @@ class Composer {
   private readonly unionsOf = new Map<string, ExportUnion[]>();
   private readonly childrenOf: Map<string, ExportTree['children']>;
   private readonly linksOf: Map<string, ExportTree['children']>;
+  private readonly pairsOf: ReturnType<typeof parentsIn<ExportPerson>>;
   private readonly eventsOf: Map<string | null, ExportEvent[]>;
   /** Everyone introduced, in the order of the book. */
   private readonly introduced = new Set<ExportPerson>();
@@ -121,6 +123,7 @@ class Composer {
     }
     this.childrenOf = groupBy(tree.children, (child) => child.unionId);
     this.linksOf = groupBy(tree.children, (child) => child.childId);
+    this.pairsOf = parentsIn(tree);
     this.eventsOf = groupBy(tree.events, (event) => event.personId);
   }
 
@@ -325,30 +328,15 @@ class Composer {
     return [`Con: ${names.join('; ')}`];
   }
 
-  /** Whose child someone is: every pair of parents, those by birth first. */
+  /** Whose child someone is: every pair of parents. */
   private parentsOf(person: ExportPerson, withCodes: boolean): string[] {
     const how = { birth: 'Con', adopted: 'Con nuôi', step: 'Con riêng' };
-    const rank = { birth: 0, adopted: 1, step: 2 };
-    return [...(this.linksOf.get(person.id) ?? [])]
-      .sort((a, b) => rank[a.relation] - rank[b.relation])
-      .flatMap((link) => {
-        const union = this.unionById.get(link.unionId)!;
-        const parents = [union.partnerAId, union.partnerBId]
-          .map((id) => (id === null ? undefined : this.byId.get(id)))
-          .filter((parent) => parent !== undefined)
-          // The father first, as the family says it.
-          .sort(
-            (a, b) =>
-              Number(a.gender === 'female') - Number(b.gender === 'female'),
-          );
-        if (parents.length === 0) return [];
-        const order =
-          link.relation === 'birth' && link.birthOrder !== null
-            ? ` thứ ${link.birthOrder}`
-            : '';
-        const names = parents.map(withCodes ? nameAndCode : fullNameOf);
-        return [`${how[link.relation]}${order} của ${names.join(' và ')}`];
-      });
+    return this.pairsOf(person.id).map(({ relation, birthOrder, parents }) => {
+      const order =
+        relation === 'birth' && birthOrder !== null ? ` thứ ${birthOrder}` : '';
+      const names = parents.map(withCodes ? nameAndCode : fullNameOf);
+      return `${how[relation]}${order} của ${names.join(' và ')}`;
+    });
   }
 
   /** What is told of a person; of a living one, their birth year alone. */
