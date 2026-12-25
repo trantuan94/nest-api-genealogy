@@ -7,11 +7,8 @@ import { todayInVietnam } from '../events/event-date.js';
 import { printBook } from './book-pdf.js';
 import { composeBook } from './book.js';
 import type { BookQuery } from './exports.schemas.js';
-import {
-  type ExportRow,
-  exportMarriages,
-  exportPeople,
-} from './export-rows.js';
+import { exportMarriages } from './marriages.js';
+import { type ExportRow, exportPeople } from '../sheet/person-rows.js';
 import { exportWorkbook } from './export-workbook.js';
 import { ExportsRepository } from './exports.repository.js';
 

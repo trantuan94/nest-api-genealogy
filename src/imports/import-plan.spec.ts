@@ -5,8 +5,8 @@ import {
   planImport,
   type TreeMember,
 } from './import-plan.js';
-import { type ColumnKey, headerOf } from './sheet-columns.js';
-import { readSheetRows } from './sheet-rows.js';
+import { type ColumnKey, headerOf } from '../sheet/sheet-columns.js';
+import { readSheetRows } from '../sheet/sheet-rows.js';
 
 const NOW = new Date('2026-12-25T00:00:00Z');
 const EMPTY: CurrentTree = { people: [], unions: [], children: [] };

@@ -5,26 +5,23 @@ import writeWorkbook, {
 } from 'write-excel-file/node';
 import type { BranchRow } from '../branches/branches.table.js';
 import type { Membership } from '../branches/branch-membership.js';
-import { writeDateText } from '../imports/date-text.js';
+import { writeDateText } from '../events/date-text.js';
 import {
   headerCell,
   peopleSheet,
   peopleSheets,
   textCell,
-} from '../imports/people-sheet.js';
+} from '../sheet/people-sheet.js';
 import {
   OTHER_HEADER,
   PEOPLE_SHEET,
   SHEET_COLUMNS,
-} from '../imports/sheet-columns.js';
+} from '../sheet/sheet-columns.js';
 import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf } from '../people/person.js';
-import {
-  type ExportedMarriage,
-  type ExportedPerson,
-  type ExportEvent,
-  nameAndCode,
-} from './export-rows.js';
+import { type ExportEvent, nameAndCode } from '../sheet/export-tree.js';
+import { type ExportedMarriage } from './marriages.js';
+import { type ExportedPerson } from '../sheet/person-rows.js';
 
 export const MARRIAGES_SHEET = 'Hôn nhân';
 export const BRANCHES_SHEET = 'Chi';

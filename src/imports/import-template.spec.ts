@@ -2,9 +2,9 @@ import { strFromU8, unzipSync } from 'fflate';
 import readWorkbook from 'read-excel-file/universal-single-thread';
 import { planImport } from './import-plan.js';
 import { EXAMPLE_SHEET, importTemplate } from './import-template.js';
-import { PEOPLE_SHEET, SHEET_COLUMNS } from './sheet-columns.js';
-import { readSheetRows } from './sheet-rows.js';
-import { type Cell, readPeopleSheet } from './workbook.js';
+import { PEOPLE_SHEET, SHEET_COLUMNS } from '../sheet/sheet-columns.js';
+import { readSheetRows } from '../sheet/sheet-rows.js';
+import { type Cell, readPeopleSheet } from '../sheet/workbook.js';
 
 const NOW = new Date('2026-12-25T00:00:00Z');
 

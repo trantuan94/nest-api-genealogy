@@ -4,7 +4,7 @@ import type {
   ExportPerson,
   ExportTree,
   ExportUnion,
-} from './export-rows.js';
+} from '../sheet/export-tree.js';
 
 const person = (
   number: number,

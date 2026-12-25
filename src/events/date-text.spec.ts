@@ -1,4 +1,4 @@
-import type { RecordedDate } from '../events/event-date.js';
+import type { RecordedDate } from './event-date.js';
 import {
   describeDate,
   readDateCell,

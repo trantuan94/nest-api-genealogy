@@ -1,11 +1,10 @@
 import {
   type ExportEvent,
-  exportMarriages,
-  exportPeople,
   type ExportPerson,
   type ExportTree,
   type ExportUnion,
-} from './export-rows.js';
+} from './export-tree.js';
+import { exportPeople } from './person-rows.js';
 
 const person = (
   number: number,
@@ -205,36 +204,5 @@ describe('exportPeople', () => {
         'An táng lần khác: 1965, Đồng Mả',
       ],
     });
-  });
-});
-
-describe('exportMarriages', () => {
-  it('lists the couples of living rows, by the rank of each', () => {
-    const marriages = exportMarriages(
-      tree({
-        people: [person(1), person(2), person(3)],
-        unions: [
-          union('u2', 1, 3, 2),
-          union('u1', 1, 2, 1),
-          union('u3', 2, null),
-          union('u4', 2, 9),
-        ],
-        events: [
-          event('marriage', { unionId: 'u1' }),
-          event('divorce', { unionId: 'u1', year: 1910 }),
-        ],
-      }),
-    );
-    expect(
-      marriages.map(({ partners, order, marriage, divorce }) => [
-        ...partners.map(({ number }) => number),
-        order,
-        marriage?.year,
-        divorce?.year,
-      ]),
-    ).toEqual([
-      [1, 2, 1, 1900, 1910],
-      [1, 3, 2, undefined, undefined],
-    ]);
   });
 });

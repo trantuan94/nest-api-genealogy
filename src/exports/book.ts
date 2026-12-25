@@ -1,5 +1,5 @@
 import { deathLunarDay } from '../events/event-date.js';
-import { writeDateText } from '../imports/date-text.js';
+import { writeDateText } from '../events/date-text.js';
 import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf } from '../people/person.js';
 import { parentsIn } from '../tree/parents.js';
@@ -9,7 +9,7 @@ import {
   type ExportTree,
   type ExportUnion,
   nameAndCode,
-} from './export-rows.js';
+} from '../sheet/export-tree.js';
 
 /** One line of an entry: a fact, or the name of a spouse to stand out. */
 export interface BookLine {

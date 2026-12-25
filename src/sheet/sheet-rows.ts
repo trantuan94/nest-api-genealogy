@@ -1,5 +1,9 @@
 import { resemblesPersonCode } from '../people/person-code.js';
-import { describeDate, readDateCell, readDateText } from './date-text.js';
+import {
+  describeDate,
+  readDateCell,
+  readDateText,
+} from '../events/date-text.js';
 import type { RecordedDate } from '../events/event-date.js';
 import {
   type Gender,

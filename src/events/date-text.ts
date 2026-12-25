@@ -4,9 +4,9 @@ import {
   LUNAR_YEAR_MIN,
   type RecordedDate,
   todayInVietnam,
-} from '../events/event-date.js';
-import type { Qualifier } from '../events/events.table.js';
-import { normalized } from './sheet-columns.js';
+} from './event-date.js';
+import type { Qualifier } from './events.table.js';
+import { normalized } from '../sheet/sheet-columns.js';
 
 export type DateReading =
   { date: RecordedDate; problem?: never } | { problem: string; date?: never };

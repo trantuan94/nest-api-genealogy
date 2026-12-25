@@ -12,7 +12,7 @@ import type { Pagination } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { toEventSnapshot } from '../events/event-response.js';
-import type { ExportRow } from '../exports/export-rows.js';
+import type { ExportRow } from '../sheet/person-rows.js';
 import { ExportsService } from '../exports/exports.service.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { people } from '../people/people.table.js';
@@ -40,8 +40,8 @@ import {
   describeEvents,
   readSheetRows,
   type SheetReading,
-} from './sheet-rows.js';
-import { readPeopleSheet, WorkbookError } from './workbook.js';
+} from '../sheet/sheet-rows.js';
+import { readPeopleSheet, WorkbookError } from '../sheet/workbook.js';
 
 /** The `errorCode`s an import is refused with. */
 export const IMPORT_UNREADABLE = 'IMPORT_UNREADABLE';
