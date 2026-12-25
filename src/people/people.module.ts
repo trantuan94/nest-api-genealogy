@@ -5,7 +5,7 @@ import { PeopleRepository } from './people.repository.js';
 import { PeopleService } from './people.service.js';
 import { PersonPolicy } from './person.policy.js';
 import { FamilyController } from '../tree/family.controller.js';
-import { TreeGenerations } from '../tree/tree-generations.js';
+import { TreeStructure } from '../tree/tree-structure.js';
 import { TreeRepository } from '../tree/tree.repository.js';
 import { TreeService } from '../tree/tree.service.js';
 import { UnionsController } from '../tree/unions.controller.js';
@@ -42,7 +42,7 @@ import { KinshipService } from '../kinship/kinship.service.js';
     PeopleService,
     PersonPolicy,
     TreeRepository,
-    TreeGenerations,
+    TreeStructure,
     TreeService,
     EventsRepository,
     EventsService,
@@ -60,7 +60,7 @@ import { KinshipService } from '../kinship/kinship.service.js';
     // For `ImportsModule`, which writes many people in one go.
     PeopleRepository,
     TreeRepository,
-    TreeGenerations,
+    TreeStructure,
     EventsRepository,
     BranchesRepository,
   ],

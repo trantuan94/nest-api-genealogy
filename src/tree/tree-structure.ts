@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { asc, inArray } from 'drizzle-orm';
 import type { DrizzleTx } from '../database/database.js';
+import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { MAX_GENERATION, people } from '../people/people.table.js';
 import { personHistory } from '../people/person-response.js';
@@ -10,18 +11,34 @@ import { computeGenerations } from './generations.js';
 import { TreeRepository } from './tree.repository.js';
 
 /**
- * Keeps every stored generation equal to what the tree makes it (ADR-0003).
- * Called under `TREE_STRUCTURE_LOCK`, after any change to the tree's shape,
- * on the changing transaction. Each person whose generation moves gets a
- * revision of its own, so its history stays a chain.
+ * The one way to change the tree's shape: a union, a child link, a root's
+ * generation, a lineage. It keeps every stored generation equal to what the
+ * tree makes it (ADR-0003).
  */
 @Injectable()
-export class TreeGenerations {
+export class TreeStructure {
   constructor(
     private readonly tree: TreeRepository,
     private readonly people: PeopleRepository,
     private readonly revisions: Revisions,
   ) {}
+
+  /**
+   * `work` under `TREE_STRUCTURE_LOCK`, then the generations made right, on
+   * one transaction. It opens the transaction itself, so the tree is locked
+   * before any row `work` locks: every change takes them in that order.
+   */
+  change<T>(
+    context: ChangeContext,
+    work: (tx: DrizzleTx) => Promise<T>,
+  ): Promise<T> {
+    return this.people.transaction(async (tx) => {
+      await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
+      const result = await work(tx);
+      await this.recompute(tx, context);
+      return result;
+    });
+  }
 
   /** 409 unless `personId` is a root: only a root's generation is set by hand. */
   async assertRoot(tx: DrizzleTx, personId: string): Promise<void> {
@@ -33,7 +50,14 @@ export class TreeGenerations {
     }
   }
 
-  async recompute(tx: DrizzleTx, context: ChangeContext): Promise<void> {
+  /**
+   * Each person whose generation moves gets a revision of its own, so its
+   * history stays a chain.
+   */
+  private async recompute(
+    tx: DrizzleTx,
+    context: ChangeContext,
+  ): Promise<void> {
     const tree = await this.tree.load(tx);
     const { generationOf } = computeGenerations(tree);
     const moved = tree.people.filter(

@@ -12,11 +12,10 @@ import type {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
-import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { BranchesRepository } from '../branches/branches.repository.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
-import { TreeGenerations } from '../tree/tree-generations.js';
+import { TreeStructure } from '../tree/tree-structure.js';
 import type { Revision } from '../revisions/revisions.js';
 import {
   PeopleRepository,
@@ -88,7 +87,7 @@ export class PeopleService {
   constructor(
     private readonly people: PeopleRepository,
     private readonly revisions: Revisions,
-    private readonly generations: TreeGenerations,
+    private readonly structure: TreeStructure,
     private readonly events: EventsRepository,
     private readonly branches: BranchesRepository,
   ) {}
@@ -160,48 +159,47 @@ export class PeopleService {
   }
 
   /**
-   * A generation or a lineage is the tree's shape: changing one takes
-   * `TREE_STRUCTURE_LOCK` and recomputes the generations below. A generation
+   * A generation or a lineage is the tree's shape: changing one is
+   * a `TreeStructure.change`, which recomputes the generations below. A generation
    * is set by hand only on a root (409 otherwise, ADR-0003).
    */
-  update(
+  async update(
     id: string,
     patch: UpdatePerson,
     context: ChangeContext,
   ): Promise<Person> {
-    const structural =
-      patch.generation !== undefined || patch.lineage !== undefined;
-    return this.change(
-      id,
-      'live',
-      'updated',
-      context,
-      async (tx) => {
-        if (patch.generation !== undefined) {
-          await this.generations.assertRoot(tx, id);
-        }
-        // Under the person's lock, which every event write takes too.
-        if (
-          patch.lineage !== undefined &&
-          patch.lineage !== 'member' &&
-          (await this.branches.foundedBy(id, tx))
-        ) {
-          throw new ConflictException(
-            'This person founded a branch: delete it first',
-          );
-        }
-        if (
-          patch.isLiving === true &&
-          (await this.events.findOfPerson(id, 'death', tx))
-        ) {
-          throw new ConflictException(
-            'This person has a death recorded: delete it first',
-          );
-        }
-        await this.people.updateById(id, patch, tx);
-      },
-      { structural },
+    const write = async (tx: DrizzleTx) => {
+      if (patch.generation !== undefined) {
+        await this.structure.assertRoot(tx, id);
+      }
+      // Under the person's lock, which every event write takes too.
+      if (
+        patch.lineage !== undefined &&
+        patch.lineage !== 'member' &&
+        (await this.branches.foundedBy(id, tx))
+      ) {
+        throw new ConflictException(
+          'This person founded a branch: delete it first',
+        );
+      }
+      if (
+        patch.isLiving === true &&
+        (await this.events.findOfPerson(id, 'death', tx))
+      ) {
+        throw new ConflictException(
+          'This person has a death recorded: delete it first',
+        );
+      }
+      await this.people.updateById(id, patch, tx);
+    };
+    if (patch.generation === undefined && patch.lineage === undefined) {
+      return this.change(id, 'live', 'updated', context, write);
+    }
+    await this.structure.change(context, (tx) =>
+      this.changeIn(tx, id, 'live', 'updated', context, () => write(tx)),
     );
+    // Read again: the recompute may have moved this person too.
+    return this.get(id, 'any');
   }
 
   replaceNames(
@@ -386,23 +384,10 @@ export class PeopleService {
     action: Change,
     context: ChangeContext,
     write: (tx: DrizzleTx) => Promise<void>,
-    { structural = false } = {},
   ): Promise<Person> {
-    return this.people.transaction(async (tx) => {
-      // The tree first, then the row: the order every structural write uses.
-      if (structural) await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
-      const current = await this.changeIn(
-        tx,
-        id,
-        presence,
-        action,
-        context,
-        () => write(tx),
-      );
-      if (!structural) return current;
-      await this.generations.recompute(tx, context);
-      return this.read((await this.people.findById(id, tx))!, tx);
-    });
+    return this.people.transaction((tx) =>
+      this.changeIn(tx, id, presence, action, context, () => write(tx)),
+    );
   }
 
   /** `change`'s lock, write and revision, on the caller's transaction. */
