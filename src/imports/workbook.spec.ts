@@ -51,6 +51,49 @@ describe('readPeopleSheet', () => {
     await expect(readPeopleSheet(file)).rejects.toThrow(cell);
   });
 
+  // Written as no spreadsheet program does, so the check before misses it.
+  it.each([
+    ['r="XFD00200000"', 'sheet1.xml'],
+    ['r="XFD200000"', 'elsewhere.xml'],
+  ])('survives %s in %s', async (cell, path) => {
+    const parts = unzipSync(
+      await altered((xml) => xml.replace('r="A2"', cell)),
+    );
+    const sheet = parts['xl/worksheets/sheet1.xml']!;
+    delete parts['xl/worksheets/sheet1.xml'];
+    const isMoved = path !== 'sheet1.xml';
+    parts[isMoved ? `xl/${path}` : `xl/worksheets/${path}`] = sheet;
+    const rels = 'xl/_rels/workbook.xml.rels';
+    if (isMoved) {
+      parts[rels] = strToU8(
+        strFromU8(parts[rels]!).replace('worksheets/sheet1.xml', path),
+      );
+    }
+    await expect(readPeopleSheet(zipSync(parts))).rejects.toThrow(/quá xa/);
+  });
+
+  it('outlives a file that uses up the memory of its reader', async () => {
+    const far = Array.from({ length: 9000 }, (_, index) => {
+      const row = index + 3;
+      const cell = `XFD${String(row).padStart(8, '0')}`;
+      return `<row r="${row}"><c r="${cell}"><v>1</v></c></row>`;
+    }).join('');
+    const file = await altered((xml) =>
+      xml.replace('</sheetData>', `${far}</sheetData>`),
+    );
+    await expect(readPeopleSheet(file)).rejects.toThrow(/quá xa/);
+  }, 30_000);
+
+  it('counts a stored part by what it takes, not by what it declares', async () => {
+    const parts = unzipSync(await workbook([['Gia phả', [['Mã']]]]));
+    parts['xl/media/a.bin'] = new Uint8Array(61 * 1024 * 1024);
+    const file = zipSync(parts, { level: 0 });
+    // The part's entry in the central directory: declare it empty.
+    const at = Buffer.from(file).lastIndexOf('xl/media/a.bin') - 46;
+    new DataView(file.buffer, file.byteOffset).setUint32(at + 24, 0, true);
+    await expect(readPeopleSheet(file)).rejects.toThrow(/sau khi giải nén/);
+  });
+
   it('refuses a small file that unzips to a huge one', async () => {
     const file = await altered((xml) => xml + ' '.repeat(61 * 1024 * 1024));
     expect(file.length).toBeLessThan(1024 * 1024);

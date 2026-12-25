@@ -1,5 +1,6 @@
+import { createRequire } from 'node:module';
+import { Worker } from 'node:worker_threads';
 import { strFromU8, unzipSync } from 'fflate';
-import readWorkbook from 'read-excel-file/universal-single-thread';
 import { PEOPLE_SHEET } from './sheet-columns.js';
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -14,6 +15,10 @@ const MAX_UNZIPPED_BYTES = 60 * 1024 * 1024;
  */
 const MAX_ROW = 10_000;
 const MAX_COLUMN = 100;
+
+/** What reading one file may take: the memory of its thread, and its time. */
+const READER_HEAP_MB = 512;
+const READER_TIMEOUT_MS = 30_000;
 
 export type Cell = string | number | boolean | Date | null;
 
@@ -40,21 +45,90 @@ const assertCellsNear = (xml: string): void => {
   }
 };
 
+/**
+ * Refuses, saying where, a cell too far out. It looks for what a spreadsheet
+ * program writes; a file made to slip past it is stopped by the limits of
+ * `readInWorker`.
+ */
+const assertSheetsNear = (sheets: Uint8Array[]): void => {
+  for (const sheet of sheets) assertCellsNear(strFromU8(sheet));
+};
+
 /** Refuses a file that would unzip to more than the process should hold. */
 const assertReasonable = (file: Uint8Array): void => {
   let size = 0;
-  // The size each part declares is what fflate, here and in the reader,
-  // allocates for it: a part that lies about it is cut or refused.
+  // fflate, here and in the reader, allocates for a part what it declares: its
+  // unzipped size when compressed, its size in the file when only stored.
   const sheets = unzipSync(file, {
-    filter: ({ name, originalSize }) => {
-      size += originalSize;
+    filter: ({ name, size: stored, originalSize }) => {
+      size += Math.max(stored, originalSize);
       if (size > MAX_UNZIPPED_BYTES) {
         throw new WorkbookError('File quá lớn sau khi giải nén');
       }
       return name.startsWith('xl/worksheets/') && name.endsWith('.xml');
     },
   });
-  for (const sheet of Object.values(sheets)) assertCellsNear(strFromU8(sheet));
+  assertSheetsNear(Object.values(sheets));
+};
+
+/**
+ * Plain JavaScript, so it runs the same from `src` and from `dist`. Only the
+ * sheet wanted comes back, and only when it is of a size to be held here.
+ */
+const READER = `
+const { parentPort, workerData } = require('node:worker_threads');
+const reader = require(workerData.reader);
+(reader.default ?? reader)(workerData.file).then((sheets) => {
+  const { data } =
+    sheets.find(({ sheet }) => sheet.normalize('NFC') === workerData.sheet) ??
+    sheets[0] ?? { data: [] };
+  const isFar =
+    data.length > workerData.maxRow ||
+    data.some((row) => row.length > workerData.maxColumn);
+  parentPort.postMessage(isFar ? null : data);
+});
+`;
+
+/**
+ * Reads the workbook in a thread of its own: whatever the file makes the
+ * reader do, it runs out of that thread's memory or time, not the server's.
+ */
+const readInWorker = async (file: Uint8Array): Promise<Cell[][]> => {
+  const worker = new Worker(READER, {
+    eval: true,
+    workerData: {
+      file: new Uint8Array(file),
+      reader: createRequire(import.meta.url).resolve(
+        'read-excel-file/universal-single-thread',
+      ),
+      sheet: PEOPLE_SHEET,
+      maxRow: MAX_ROW,
+      maxColumn: MAX_COLUMN,
+    },
+    resourceLimits: { maxOldGenerationSizeMb: READER_HEAP_MB },
+  });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await new Promise((resolve, reject) => {
+      const tooMuch = () =>
+        reject(
+          new WorkbookError(
+            'File quá lớn hoặc có ô quá xa bảng: hãy xoá các dòng và cột thừa',
+          ),
+        );
+      timer = setTimeout(tooMuch, READER_TIMEOUT_MS);
+      worker.once('message', (rows: Cell[][] | null) =>
+        rows ? resolve(rows) : tooMuch(),
+      );
+      worker.once('error', (error: NodeJS.ErrnoException) =>
+        error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? tooMuch() : reject(error),
+      );
+      worker.once('exit', () => reject(new Error('The reader stopped')));
+    });
+  } finally {
+    clearTimeout(timer);
+    await worker.terminate();
+  }
 };
 
 /**
@@ -64,12 +138,7 @@ const assertReasonable = (file: Uint8Array): void => {
 export const readPeopleSheet = async (file: Uint8Array): Promise<Cell[][]> => {
   try {
     assertReasonable(file);
-    const sheets = await readWorkbook(file);
-    const sheet =
-      sheets.find(
-        ({ sheet: name }) => name.normalize('NFC') === PEOPLE_SHEET,
-      ) ?? sheets[0];
-    return (sheet?.data ?? []) as Cell[][];
+    return await readInWorker(file);
   } catch (error) {
     if (error instanceof WorkbookError) throw error;
     throw new WorkbookError('Không đọc được file: cần một file Excel (.xlsx)', {
