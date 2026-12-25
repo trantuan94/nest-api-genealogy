@@ -1,9 +1,5 @@
-import writeWorkbook, {
-  type Cell,
-  type Feature,
-  type FileContent,
-  type Sheet,
-} from 'write-excel-file/node';
+import writeWorkbook, { type Cell } from 'write-excel-file/node';
+import { peopleSheet, peopleSheets, textCell } from './people-sheet.js';
 import {
   type ColumnKey,
   PEOPLE_SHEET,
@@ -15,67 +11,6 @@ import { MAX_PEOPLE } from './workbook.js';
 const COLUMNS: readonly SheetColumn[] = SHEET_COLUMNS;
 export const EXAMPLE_SHEET = 'Ví dụ';
 const HELP_SHEET = 'Hướng dẫn';
-
-const LAST_ROW = MAX_PEOPLE + 1;
-
-/** A, B, … Z, AA: how a sheet names its columns. */
-const columnLetters = (index: number): string =>
-  (index >= 26 ? columnLetters(Math.floor(index / 26) - 1) : '') +
-  String.fromCharCode(65 + (index % 26));
-
-/** The drop-downs of the columns that take one of a few words. */
-const dropDowns = (): string => {
-  const lists = COLUMNS.flatMap(({ choices }, index) => {
-    if (!choices) return [];
-    const letters = columnLetters(index);
-    return [
-      `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${letters}2:${letters}${LAST_ROW}"><formula1>"${choices.join(',')}"</formula1></dataValidation>`,
-    ];
-  });
-  return `<dataValidations count="${lists.length}">${lists.join('')}</dataValidations>`;
-};
-
-/**
- * Two things the writer has no option for, on the sheets of people: the
- * drop-downs, and every column as text, or Excel would turn `15/3/1990` into
- * a date of its own — of the wrong month on a computer set to American dates.
- */
-const peopleSheets: Feature<FileContent | string> = {
-  files: {
-    transform: {
-      'xl/worksheets/sheet{id}.xml': {
-        transform: (xml, { sheet }) => {
-          if (sheet !== PEOPLE_SHEET && sheet !== EXAMPLE_SHEET) return xml;
-          const textStyle = /<c r="A2" s="(\d+)"/.exec(xml)?.[1];
-          if (textStyle === undefined) {
-            throw new Error('The template has no text cell to copy');
-          }
-          return (
-            xml
-              // The writer names a pane that a sheet frozen by its first row
-              // alone does not have.
-              .replace('activePane="bottomRight"', 'activePane="bottomLeft"')
-              .replace(/<col /g, `<col style="${textStyle}" `)
-              .replace('</sheetData>', `</sheetData>${dropDowns()}`)
-          );
-        },
-      },
-    },
-  },
-};
-
-const header = (): Cell[] =>
-  COLUMNS.map((column) => ({
-    value: column.header,
-    fontWeight: 'bold',
-    backgroundColor: column.required ? '#f4d9a8' : '#e8e8e8',
-  }));
-
-const textCell = (value?: string): Cell => ({
-  value,
-  type: String,
-  format: '@',
-});
 
 const EXAMPLE: Partial<Record<ColumnKey, string>>[] = [
   {
@@ -158,6 +93,7 @@ const HELP: string[] = [
   `Tối đa ${MAX_PEOPLE} người một file. Không đổi tên cột; cột không dùng có thể xoá, trừ các cột bắt buộc.`,
   'File chỉ thêm người mới, không sửa người đã có trong cây.',
   'Người trong file liên hệ với nhau bằng mã. Muốn nối với người đã có trong cây thì dùng mã P của họ, ví dụ P12.',
+  'File xuất từ hệ thống có cùng các cột này: thêm dòng mới vào đó rồi nhập lại, các dòng mã P được bỏ qua.',
   'Nên kiểm tra thử (dryRun) trước khi nhập thật: hệ thống báo lỗi theo từng dòng và cho biết từng ngày được hiểu thế nào.',
 ];
 
@@ -189,13 +125,6 @@ const helpRows = (): Cell[][] => {
   ];
 };
 
-const peopleSheet = (sheet: string, rows: Cell[][]): Sheet<FileContent> => ({
-  sheet,
-  data: [header(), ...rows],
-  columns: COLUMNS.map(({ width }) => ({ width })),
-  stickyRowsCount: 1,
-});
-
 /** The empty file an admin fills in, with its instructions and an example. */
 export const importTemplate = (): Promise<Buffer> =>
   writeWorkbook(
@@ -213,5 +142,5 @@ export const importTemplate = (): Promise<Buffer> =>
         ),
       ),
     ],
-    { features: [peopleSheets] },
+    { features: [peopleSheets([PEOPLE_SHEET, EXAMPLE_SHEET])] },
   ).toBuffer();

@@ -165,6 +165,12 @@ export const SHEET_COLUMNS = [
   { key: 'burialPlace', header: 'Nơi an táng', width: 22, help: 'Mộ phần.' },
 ] as const satisfies readonly SheetColumn[];
 
+/**
+ * The export's own column, for people to read: what is recorded and has no
+ * column of its own. Never read back.
+ */
+export const OTHER_HEADER = 'Khác';
+
 export type ColumnKey = (typeof SHEET_COLUMNS)[number]['key'];
 
 /** The columns that are a further name of the person, by its kind. */
@@ -180,6 +186,9 @@ export const DATE_COLUMNS = ['birth', 'death', 'burial'] as const;
 
 export const headerOf = (key: ColumnKey): string =>
   SHEET_COLUMNS.find((column) => column.key === key)!.header;
+
+/** Whether a code is of someone already in the tree: `P` and a number. */
+export const isTreeCode = (code: string): boolean => /^p\s*\d+$/i.test(code);
 
 /** How a word typed in a cell is compared: composed, lower case, one space. */
 export const normalized = (text: string): string =>

@@ -18,6 +18,7 @@ describe('PersonPolicy', () => {
       expect(policy.read(user(role))).toBe(read);
       expect(policy.edit(user(role))).toBe(edit);
       expect(policy.remove(user(role))).toBe(remove);
+      expect(policy.export(user(role))).toBe(edit);
     },
   );
 

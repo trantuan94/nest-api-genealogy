@@ -12,8 +12,18 @@ import {
   suggestPartnerLineage,
 } from '../tree/generations.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
-import { type ColumnKey, headerOf, normalized } from './sheet-columns.js';
-import type { RowNote, SheetEvent, SheetPerson } from './sheet-rows.js';
+import {
+  type ColumnKey,
+  headerOf,
+  isTreeCode,
+  normalized,
+} from './sheet-columns.js';
+import type {
+  RecordedRow,
+  RowNote,
+  SheetEvent,
+  SheetPerson,
+} from './sheet-rows.js';
 
 export interface TreeMember {
   id: string;
@@ -93,6 +103,13 @@ type Someone =
   | { id: string; sheet: SheetPerson; member?: undefined }
   | { id: string; member: TreeMember; sheet?: undefined };
 
+/** A cell's text for telling whether it was edited: spacing aside. */
+const comparable = (text: string) =>
+  text.normalize('NFC').trim().replace(/\s+/g, ' ');
+
+const noOneCalled = (code: string) =>
+  `Không có ai mang mã ${code} trong cây (mã dạng P kèm số chỉ dùng cho người đã có)`;
+
 const coupleKey = (a: string, b: string) => [a, b].sort().join(' ');
 
 /**
@@ -103,6 +120,10 @@ const coupleKey = (a: string, b: string) => [a, b].sort().join(' ');
  */
 export const planImport = (input: {
   rows: SheetPerson[];
+  /** The rows of people already in the tree, to skip. */
+  recorded?: RecordedRow[];
+  /** Those people as the export writes them now, by their number. */
+  exported?: Map<number, Partial<Record<ColumnKey, string>>>;
   tree: CurrentTree;
   newId: () => string;
   now: Date;
@@ -130,14 +151,7 @@ class Planner {
   private readonly children: ChildLink[] = [];
   private readonly lineages = new Map<string, Lineage>();
 
-  constructor(
-    private readonly input: {
-      rows: SheetPerson[];
-      tree: CurrentTree;
-      newId: () => string;
-      now: Date;
-    },
-  ) {
+  constructor(private readonly input: Parameters<typeof planImport>[0]) {
     const { people, unions } = input.tree;
     this.members = new Map(people.map((person) => [person.id, person]));
     this.byNumber = new Map(people.map((person) => [person.number, person]));
@@ -207,21 +221,10 @@ class Planner {
   // --- Codes -------------------------------------------------------------
 
   private readCodes() {
+    for (const row of this.input.recorded ?? []) this.skip(row);
     for (const sheet of this.input.rows) {
       // Blank: the reader has already said so.
       if (sheet.code === '') continue;
-      if (/^p\s*\d+$/i.test(sheet.code)) {
-        const { member, problem } = this.memberCalled(sheet.code);
-        if (problem) this.fail(sheet, 'code', problem);
-        else {
-          this.warn(
-            sheet,
-            'code',
-            `${member!.fullName} (${personCodeOf(member!.number)}) đã có trong cây: bỏ qua dòng này`,
-          );
-        }
-        continue;
-      }
       const key = normalized(sheet.code);
       const other = this.byCode.get(key);
       if (other) {
@@ -235,6 +238,35 @@ class Planner {
     }
   }
 
+  /** Says what of the row will not be imported, if any of it is new. */
+  private skip({ row, code, written }: RecordedRow) {
+    const note = (notes: RowNote[], message: string) =>
+      notes.push({ row, code, column: headerOf('code'), message });
+    const member = this.byNumber.get(personNumberOf(code) ?? 0);
+    if (!member) {
+      note(this.errors, noOneCalled(code));
+      return;
+    }
+    if (member.isDeleted) {
+      note(
+        this.warnings,
+        `${code} (${member.fullName}) đã bị xoá khỏi cây: bỏ qua dòng này`,
+      );
+      return;
+    }
+    const known = this.input.exported?.get(member.number) ?? {};
+    const edited = (Object.keys(written) as ColumnKey[]).filter(
+      (key) =>
+        key !== 'code' &&
+        comparable(written[key] ?? '') !== comparable(known[key] ?? ''),
+    );
+    if (edited.length === 0) return;
+    note(
+      this.warnings,
+      `${member.fullName} (${personCodeOf(member.number)}) đã có trong cây: bỏ qua dòng này, kể cả chỗ khác với trong cây (${edited.map(headerOf).join(', ')})`,
+    );
+  }
+
   private memberCalled(
     code: string,
   ):
@@ -244,7 +276,7 @@ class Planner {
     const member = number === undefined ? undefined : this.byNumber.get(number);
     if (!member) {
       return {
-        problem: `Không có ai mang mã ${code} trong cây (mã dạng P kèm số chỉ dùng cho người đã có)`,
+        problem: noOneCalled(code),
       };
     }
     return member.isDeleted
@@ -254,7 +286,7 @@ class Planner {
 
   private lookUp(sheet: SheetPerson, column: ColumnKey, code: string | null) {
     if (code === null) return undefined;
-    if (/^p\s*\d+$/i.test(code)) {
+    if (isTreeCode(code)) {
       const { member, problem } = this.memberCalled(code);
       if (problem) this.fail(sheet, column, problem);
       return member && { id: member.id, member };
