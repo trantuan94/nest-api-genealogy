@@ -526,4 +526,50 @@ describe('Family tree (integration)', () => {
       await gate.end();
     }
   });
+
+  it('records the names someone has when their generation moves, just changed or not', async () => {
+    const root = await founder();
+    const { person: son } = await addChild(root.id, fields('Con'));
+
+    // Someone else renames the son, their change not committed yet.
+    const gate = new Client({ connectionString: process.env.DATABASE_URL });
+    await gate.connect();
+    try {
+      await gate.query('begin');
+      await gate.query('select 1 from app.people where id = $1 for update', [
+        son.id,
+      ]);
+      await gate.query(
+        `update app.person_names set value = 'Mới' where person_id = $1`,
+        [son.id],
+      );
+      const moved = http()
+        .patch(`/people/${root.id}`)
+        .set(editor)
+        .send({ generation: 5 })
+        .then((response) => response.status);
+      for (const deadline = Date.now() + 5_000; ;) {
+        const { rows } = await db.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity
+               where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if (rows[0]!.waiting >= 1) break;
+        if (Date.now() > deadline) throw new Error('the change never waited');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await gate.query('commit');
+      expect(await moved).toBe(200);
+    } finally {
+      await gate.end();
+    }
+
+    const { rows } = await db.execute<Record<'before' | 'after', object>>(
+      sql`select before, after from app.revisions
+          where entity_id = ${son.id} order by id desc limit 1`,
+    );
+    expect(rows[0]).toMatchObject({
+      before: { generation: 2, names: [{ value: 'Mới' }] },
+      after: { generation: 6, names: [{ value: 'Mới' }] },
+    });
+  });
 });
