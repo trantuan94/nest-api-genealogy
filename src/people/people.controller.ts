@@ -51,7 +51,8 @@ const contextOf = (
 /**
  * The people of the tree. Members read, editors write, admins delete and
  * restore (`PersonPolicy`). A member never reads a living person's `address`
- * or `contact`, nor any person's `accountId`, in a person or in its history.
+ * or `contact`, nor any person's `accountId` or `notes`, in a person or in
+ * its history.
  */
 @ApiTags('people')
 @ApiBearerAuth()
@@ -89,7 +90,12 @@ export class PeopleController {
     return toPersonPage(page, (person) => this.policy.visibility(user, person));
   }
 
-  /** One person */
+  /**
+   * One person
+   *
+   * @remarks A member's answer leaves out `notes` and `accountId`, and a
+   * living person's `address` and `contact`.
+   */
   @Can(PersonPolicy, 'read')
   @Get(':id')
   async get(
@@ -108,9 +114,9 @@ export class PeopleController {
    *
    * @remarks Newest first. Each entry has the person as an editor saw it
    * before and after the change, without `address` and `contact` for a
-   * member while the person lives, and without `accountId` or `actor` for a
-   * member ever: an actor may be the person's own account. A deleted
-   * person's history is an admin's.
+   * member while the person lives, and without `accountId`, `notes` or
+   * `actor` for a member ever: an actor may be the person's own account. A
+   * deleted person's history is an admin's.
    */
   @Can(PersonPolicy, 'read')
   @Get(':id/history')

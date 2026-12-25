@@ -10,7 +10,8 @@ import {
   personIdSchema,
 } from '../people/people.schemas.js';
 import { PeopleService } from '../people/people.service.js';
-import { FULL_VIEW, toPersonResponse } from '../people/person-response.js';
+import { PersonPolicy } from '../people/person.policy.js';
+import { toPersonResponse } from '../people/person-response.js';
 import type { User } from './user.js';
 import { type Reminders, remindersSchema } from './users.schemas.js';
 import { UsersService } from './users.service.js';
@@ -28,6 +29,7 @@ export class MeController {
     private readonly people: PeopleService,
     private readonly kinships: KinshipService,
     private readonly users: UsersService,
+    private readonly policy: PersonPolicy,
   ) {}
 
   /**
@@ -57,10 +59,17 @@ export class MeController {
     return { enabled: body.enabled };
   }
 
-  /** Your person, whereabouts included */
+  /**
+   * Your person, whereabouts included
+   *
+   * @remarks `notes` are the editors' own, and left out for a member.
+   */
   @Get('person')
   async person(@CurrentUser() user: User) {
-    return toPersonResponse(await this.people.getLinked(user.id), FULL_VIEW);
+    return toPersonResponse(
+      await this.people.getLinked(user.id),
+      this.policy.ownVisibility(user),
+    );
   }
 
   /**
@@ -81,7 +90,7 @@ export class MeController {
         actorId: user.id,
         requestId,
       }),
-      FULL_VIEW,
+      this.policy.ownVisibility(user),
     );
   }
 

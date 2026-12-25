@@ -19,14 +19,19 @@ export const SENSITIVE_FIELDS = ['address', 'contact'] as const;
 /** The fields only an editor reads, of any person (`PersonPolicy`). */
 export const ACCOUNT_FIELDS = ['accountId'] as const;
 
+/** The editors' own remarks: never the person's nor a member's to read. */
+export const EDITORIAL_FIELDS = ['notes'] as const;
+
 /**
  * What a reader of one person may see beyond its public fields:
  * `sensitive` its whereabouts (`PersonPolicy.readSensitive`), `account` its
- * linked account (`PersonPolicy.readAccount`).
+ * linked account (`PersonPolicy.readAccount`), `editorial` the editors' notes
+ * on it (`PersonPolicy.readNotes`).
  */
 export interface PersonVisibility {
   sensitive: boolean;
   account: boolean;
+  editorial: boolean;
 }
 
 /** Surname, then the primary name: "Nguyễn" + "Văn An". */

@@ -365,6 +365,28 @@ describe('Linked accounts (integration)', () => {
       });
     });
 
+    it('keeps the notes on it from a member, not from an editor', async () => {
+      const an = await person('An', { notes: 'Chưa kiểm chứng' });
+      const binh = await person('Bình', { notes: 'Chưa kiểm chứng' });
+      await link(member.id, an).expect(200);
+      await link(editor.id, binh).expect(200);
+
+      const asMember = [
+        await http().get('/me/person').set(member.auth).expect(200),
+        await http()
+          .patch('/me/person')
+          .set(member.auth)
+          .send({ bio: 'Kỹ sư' })
+          .expect(200),
+      ];
+      for (const { body } of asMember) {
+        expect(body).not.toHaveProperty('notes');
+        expect(body).toMatchObject({ id: an, accountId: member.id });
+      }
+      const own = await http().get('/me/person').set(editor.auth).expect(200);
+      expect(own.body.notes).toBe('Chưa kiểm chứng');
+    });
+
     it("hides from another member who made an account's own change, which would give the link away", async () => {
       const an = await person('An');
       await link(member.id, an).expect(200);
