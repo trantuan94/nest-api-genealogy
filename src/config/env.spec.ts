@@ -254,4 +254,12 @@ describe('envSchema', () => {
       'REMINDERS_SECRET must be at least 32 bytes',
     ]);
   });
+
+  it('names the clan when told to, and treats a blank as unset', () => {
+    const clan = (CLAN_NAME?: string) =>
+      envSchema.parse({ ...required, CLAN_NAME }).CLAN_NAME;
+    expect(clan(' dòng họ Nguyễn ')).toBe('dòng họ Nguyễn');
+    expect(clan('')).toBeUndefined();
+    expect(clan()).toBeUndefined();
+  });
 });

@@ -160,6 +160,9 @@ export const envVariables = z.object({
   JWT_ISSUER: z.string().min(1).optional(),
   JWT_AUDIENCE: z.string().min(1).optional(),
 
+  /** The clan as its book's cover names it: `dòng họ Nguyễn Đình`. */
+  CLAN_NAME: blankable(z.string().trim().max(100)),
+
   /**
    * The SMTP server every mail goes out through. Unset: no mail is sent
    * (`LogMailTransport` logs it instead), giỗ reminders and password resets

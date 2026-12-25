@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import request from 'supertest';
+import { extractText, getDocumentProxy } from 'unpdf';
 import { strFromU8, unzipSync } from 'fflate';
 import readWorkbook from 'read-excel-file/universal-single-thread';
 import type { App } from 'supertest/types.js';
@@ -84,6 +85,21 @@ describe('Exports (integration)', () => {
       .responseType('blob')
       .expect(200);
     return body as Buffer;
+  };
+
+  const bookFile = async (query = '', auth = admin): Promise<Buffer> => {
+    const { body } = await http()
+      .get(`/exports/pdf${query}`)
+      .set(auth)
+      .responseType('blob')
+      .expect(200);
+    return body as Buffer;
+  };
+
+  const textOf = async (file: Buffer) => {
+    const pdf = await getDocumentProxy(new Uint8Array(file));
+    const { text } = await extractText(pdf, { mergePages: true });
+    return text.replace(/\s+/g, ' ');
   };
 
   const sheetsOf = async (file: Buffer) =>
@@ -325,4 +341,114 @@ describe('Exports (integration)', () => {
     const { body } = await send(file, '?dryRun=true').expect(200);
     expect(body).toMatchObject({ counts: { people: 0 }, warnings: [] });
   }, 60_000);
+
+  describe('the book', () => {
+    it("is every member's, and is never cached", async () => {
+      await http().get('/exports/pdf').expect(401);
+      const { headers } = await http()
+        .get('/exports/pdf')
+        .set(await as('member'))
+        .expect(200);
+      expect(headers).toMatchObject({
+        'cache-control': 'no-store',
+        'content-type': 'application/pdf',
+        'content-disposition': expect.stringMatching(
+          /filename="gia-pha-\d{4}-\d\d-\d\d\.pdf"/,
+        ),
+      });
+    });
+
+    it('refuses a paper, an orientation or a parameter it has not', async () => {
+      for (const query of [
+        'paper=A6',
+        'orientation=upright',
+        'branchId=1',
+        'size=A4',
+      ]) {
+        await http().get(`/exports/pdf?${query}`).set(admin).expect(400);
+      }
+      await http()
+        .get(`/exports/pdf?branchId=${crypto.randomUUID()}`)
+        .set(admin)
+        .expect(404);
+    });
+
+    it('tells the tree by generation, on the paper asked for', async () => {
+      await importExample();
+      const file = await bookFile('?paper=A3&orientation=landscape');
+      const pdf = await getDocumentProxy(new Uint8Array(file));
+      const { view } = await pdf.getPage(1);
+      expect(view.map(Math.round)).toEqual([0, 0, 1191, 842]);
+      const text = await textOf(file);
+      expect(text).toContain('Đời thứ 1');
+      expect(text).toContain('Văn Cháu');
+      expect(text).toContain('Vợ thứ 2:');
+      expect(text).toContain('Bảng tra tên');
+    });
+
+    it("never prints a living person's whereabouts, nor a note", async () => {
+      await http()
+        .post('/people')
+        .set(admin)
+        .send({
+          surname: 'Nguyễn',
+          names: [{ kind: 'birth', value: 'Văn Sống', isPrimary: true }],
+          isLiving: true,
+          hometown: 'SECRET',
+          bio: 'SECRET',
+          notes: 'SECRET',
+          address: 'SECRET',
+          contact: 'SECRET',
+        })
+        .expect(201);
+      const text = await textOf(await bookFile());
+      expect(text).toContain('Nguyễn Văn Sống');
+      expect(text).not.toContain('SECRET');
+    });
+
+    it('keeps to one branch, and names it on the cover', async () => {
+      await importExample();
+      const { rows } = await db.execute<{ id: string }>(
+        sql`insert into app.branches (name, founder_id)
+            select 'Chi Trưởng', p.id from app.people p
+              join app.person_names n on n.person_id = p.id
+             where n.value = 'Văn Trưởng' and n.is_primary
+            returning id`,
+      );
+      const all = await textOf(await bookFile());
+      const text = await textOf(await bookFile(`?branchId=${rows[0]!.id}`));
+      expect(text).toContain('GIA PHẢ Chi Trưởng');
+      expect(text).toContain('Đời thứ 2');
+      expect(all).toContain('Đời thứ 1');
+      expect(text).not.toContain('Đời thứ 1');
+    });
+
+    it('prints five thousand people while others are answered', async () => {
+      const rows: Rows = [
+        ['Mã', 'Họ', 'Tên', 'Giới tính', 'Đời', 'Cha', 'Mất', 'Tiểu sử'],
+        ...Array.from({ length: 5000 }, (_, i) => [
+          `A${i}`,
+          'Nguyễn',
+          `Văn ${i}`,
+          'Nam',
+          i === 0 ? '1' : null,
+          i === 0 ? null : `A${Math.floor((i - 1) / 3)}`,
+          `${(i % 28) + 1}/${(i % 12) + 1}/1950 âm`,
+          'Một đoạn tiểu sử. '.repeat(10),
+        ]),
+      ];
+      await send(await workbook(rows)).expect(200);
+      let longest = 0;
+      let last = performance.now();
+      const beat = setInterval(() => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+      }, 5);
+      const file = await bookFile();
+      clearInterval(beat);
+      expect(file.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(longest).toBeLessThan(2000);
+    }, 60_000);
+  });
 });

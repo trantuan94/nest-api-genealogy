@@ -140,6 +140,14 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - "Hôn nhân" and "Chi" are to be read only: locked without a password, never imported.
 - The tree is read in one `repeatable read` transaction (`ExportsRepository.snapshot`). A deleted person is named nowhere, though a branch's line passes through them.
 
+`GET /exports/pdf?paper=&orientation=&branchId=` is the Book (`PersonPolicy.read`: every member; ADR-0011):
+
+- **`composeBook` (`book.ts`, pure) decides what it says**; `printBook` (`book-pdf.ts`, pdfkit) only lays it out. The living are told by `factsOf`'s first branch: a new fact goes below it, unless every member may hand it to anyone.
+- **Never `doc.text()` with pdfkit's own wrapping**: `linesOf` breaks lines, and picks for each letter a font that has it (Hán from Noto Serif TC, else `□` and a warning).
+- **Layout yields every `ITEMS_A_TURN` items**; keep `await this.pause()` in any new loop over people.
+- Fonts are in `src/exports/fonts/` and reach `dist` through `assets` in `nest-cli.json`.
+- Specs read a PDF with `unpdf`; look at one too (`pdftoppm -png`) after a change of layout.
+
 ## Branches
 
 - `src/branches/`, in `PeopleModule`: `GET /branches` (a tree: each branch with its founder, `parentId`, `memberCount` and the `branches` nested in it, siblings by `order` then name), `GET /branches/:id`, `POST` / `PATCH` (name, order, notes — the founder is fixed) / `DELETE /branches/:id`, `GET /branches/:id/history` (revisions of entity `branch`). `GET /people?branch=` keeps a branch's people, sub-branches included; `GET /people/:id` carries `branchId`, the innermost branch or null.

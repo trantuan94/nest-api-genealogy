@@ -85,6 +85,10 @@ _Avoid_: upload, sync
 The tree as it stands, written to a file for someone to keep, print or add rows to. An Import made of it adds only the rows of new people.
 _Avoid_: backup, dump
 
+**Book** (_sách gia phả_):
+The tree told by Generation for the whole Clan to print and keep, ending with the calendar of giỗ and an index of names. Of the living it gives only name, gender, birth year and family.
+_Avoid_: report, printout
+
 ## Accounts
 
 **Account**:
