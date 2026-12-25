@@ -1,5 +1,10 @@
 import type { RecordedDate } from '../events/event-date.js';
-import { describeDate, readDateCell, readDateText } from './date-text.js';
+import {
+  describeDate,
+  readDateCell,
+  readDateText,
+  writeDateText,
+} from './date-text.js';
 
 const NOW = new Date('2026-12-25T00:00:00Z');
 const date = (fields: Partial<RecordedDate>): RecordedDate => ({
@@ -80,5 +85,22 @@ describe('describeDate', () => {
     ['1890-1895 âm', 'từ năm 1890 đến năm 1895 âm lịch'],
   ])('spells out %s', (text, words) => {
     expect(describeDate(readDateText(text, NOW).date!)).toBe(words);
+  });
+
+  it.each([
+    '1890',
+    '3/1890',
+    '15/3/1890',
+    '15/3/1890 âm',
+    '10/2 nhuận/1890 âm',
+    '2 nhuận/1890 âm',
+    'khoảng 1890',
+    'trước 3/1890',
+    'sau 1890 âm',
+    '1890-1895',
+    '1890-1895 âm',
+    '1/2/050',
+  ])('writes %s as it reads it', (text) => {
+    expect(writeDateText(readDateText(text, NOW).date!)).toBe(text);
   });
 });

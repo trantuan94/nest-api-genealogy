@@ -107,13 +107,35 @@ export const readDateCell = (cell: Date, now: Date): DateReading => {
   return dateProblem(date, now) ? { problem: reasonFor(date, now) } : { date };
 };
 
+const wordOf = (qualifier: Qualifier): string | undefined =>
+  Object.entries(QUALIFIER_WORDS).find(([, q]) => q === qualifier)?.[0];
+
+/**
+ * The date as `readDateText` reads it back. The months of a range between two
+ * years have no way to be written, and are left out.
+ */
+export const writeDateText = (date: RecordedDate): string => {
+  // A year is written with three digits or more.
+  const year = (value: number) => String(value).padStart(3, '0');
+  const lunar = date.calendar === 'lunar' ? ' âm' : '';
+  if (date.yearTo !== null) {
+    return `${year(date.year)}-${year(date.yearTo)}${lunar}`;
+  }
+  const parts = [
+    date.day,
+    date.month === null
+      ? null
+      : `${date.month}${date.isLeapMonth ? ' nhuận' : ''}`,
+    year(date.year),
+  ].filter((part) => part !== null);
+  const word = wordOf(date.qualifier);
+  return `${word ? `${word} ` : ''}${parts.join('/')}${lunar}`;
+};
+
 /** How the date was understood, spelled out for the person checking it. */
 export const describeDate = (date: RecordedDate): string => {
-  const words = Object.entries(QUALIFIER_WORDS).find(
-    ([, qualifier]) => qualifier === date.qualifier,
-  )?.[0];
   const parts = [
-    words,
+    wordOf(date.qualifier),
     date.day === null ? undefined : `ngày ${date.day}`,
     date.month === null
       ? undefined

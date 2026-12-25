@@ -81,6 +81,10 @@ _Avoid_: audit entry, log, version
 One spreadsheet's people added to the tree together by an admin, with their Unions and Events. It changes no Person already recorded, and is undone whole or not at all, only while nothing it added has been changed since.
 _Avoid_: upload, sync
 
+**Export** (_xuất_):
+The tree as it stands, written to a file for someone to keep, print or add rows to. An Import made of it adds only the rows of new people.
+_Avoid_: backup, dump
+
 ## Accounts
 
 **Account**:

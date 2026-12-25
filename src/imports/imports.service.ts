@@ -12,6 +12,8 @@ import type { Pagination } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { toEventSnapshot } from '../events/event-response.js';
+import type { ExportRow } from '../exports/export-rows.js';
+import { ExportsService } from '../exports/exports.service.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { people } from '../people/people.table.js';
 import { personCodeOf } from '../people/person-code.js';
@@ -113,13 +115,19 @@ export class ImportsService {
     private readonly generations: TreeGenerations,
     private readonly branches: BranchesRepository,
     private readonly revisions: Revisions,
+    private readonly exports: ExportsService,
   ) {}
 
   /** What importing the file would do. Writes nothing. */
   async check(file: UploadedWorkbook): Promise<ImportReport> {
     const reading = await this.read(file);
     return toReport(
-      this.plan(reading, await this.imports.currentTree(), randomUUID),
+      this.plan(
+        reading,
+        await this.imports.currentTree(),
+        randomUUID,
+        await this.exportedFor(reading),
+      ),
     );
   }
 
@@ -138,7 +146,12 @@ export class ImportsService {
       // One for each person, and at most two unions: a couple, and parents.
       const ids = await this.imports.newIds(reading.people.length * 3, tx);
       const tree = await this.imports.currentTree(tx);
-      const plan = this.plan(reading, tree, () => ids.shift()!);
+      const plan = this.plan(
+        reading,
+        tree,
+        () => ids.shift()!,
+        await this.exportedFor(reading, tx),
+      );
       const report = toReport(plan);
       if (plan.errors.length > 0) {
         throw new BadRequestException({
@@ -227,13 +240,26 @@ export class ImportsService {
     }
   }
 
+  /** What to tell an edited row by; nothing when no row needs it. */
+  private exportedFor(
+    reading: SheetReading,
+    tx?: DrizzleTx,
+  ): Promise<Map<number, ExportRow>> {
+    return reading.recorded.length > 0
+      ? this.exports.rowsByNumber(tx)
+      : Promise.resolve(new Map());
+  }
+
   private plan(
     reading: SheetReading,
     tree: CurrentTree,
     newId: () => string,
+    exported: Map<number, ExportRow>,
   ): ImportPlan {
     const plan = planImport({
       rows: reading.people,
+      recorded: reading.recorded,
+      exported,
       tree,
       newId,
       now: new Date(),

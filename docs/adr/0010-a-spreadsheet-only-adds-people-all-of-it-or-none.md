@@ -4,6 +4,8 @@ A clan arrives with its records in a spreadsheet or in a book someone types into
 
 What the file does not say is not guessed. A cell that cannot be read is an error naming its row; what is likely a slip is a warning, and is recorded as written. A dry run answers both, and how each date was understood, before anything is written.
 
+The export writes the same sheet, so that a clan can add rows to its own tree and send it back: the rows of people already recorded are skipped, with a warning where one was edited, since an admin who corrected a date there would otherwise believe it saved. It is not a backup. What a row has no column for (a second adoption, a third burial) is written in a column to be read, and is never read back.
+
 ## Considered options
 
 - **Updating people from the file as well**: a file edited for a month would silently overwrite what editors changed meanwhile, and an empty cell could mean "erase" or "I did not fill this in".

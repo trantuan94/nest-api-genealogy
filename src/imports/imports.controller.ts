@@ -33,10 +33,8 @@ import { PersonPolicy } from '../people/person.policy.js';
 import type { User } from '../users/user.js';
 import { importTemplate } from './import-template.js';
 import { type ImportSummary, ImportsService } from './imports.service.js';
+import { XLSX } from './people-sheet.js';
 import { MAX_FILE_BYTES } from './workbook.js';
-
-const XLSX =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const importQuerySchema = z.strictObject({
   /** Say what the file would do, and write nothing. */

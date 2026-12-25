@@ -13,7 +13,11 @@ const EMPTY: CurrentTree = { people: [], unions: [], children: [] };
 type Row = Partial<Record<ColumnKey, string | number>>;
 
 /** Reads and plans rows written as an editor would write them. */
-const plan = (rows: Row[], tree: CurrentTree = EMPTY) => {
+const plan = (
+  rows: Row[],
+  tree: CurrentTree = EMPTY,
+  exported?: Map<number, Row>,
+) => {
   const keys = [
     ...new Set<ColumnKey>([
       'code',
@@ -40,6 +44,8 @@ const plan = (rows: Row[], tree: CurrentTree = EMPTY) => {
   let next = 0;
   return planImport({
     rows: reading.people,
+    recorded: reading.recorded,
+    exported: exported as Map<number, Partial<Record<ColumnKey, string>>>,
     tree,
     newId: () => `new-${next++}`,
     now: NOW,
@@ -198,9 +204,14 @@ describe('planImport', () => {
       [
         { code: 'A1', father: 'P1', mother: 'p2' },
         { code: 'A2', spouseOf: 'P1' },
-        { code: 'P2', name: 'Bỏ qua' },
+        { code: 'P2', name: 'Bỏ qua', notes: '' },
+        { code: 'p1', name: 'Văn  1', notes: '' },
       ],
       tree,
+      new Map([
+        [1, { surname: 'Nguyễn', name: 'Văn 1', birth: '1900' }],
+        [2, { surname: 'Nguyễn', name: 'Văn 2', notes: 'Cũ' }],
+      ]),
     );
     expect(result.errors).toEqual([]);
     expect(result.children).toMatchObject([{ unionId: 'u1' }]);
@@ -210,7 +221,7 @@ describe('planImport', () => {
     expect(places(result)).toEqual({ A1: ['member', 5], A2: ['spouse', 4] });
     expect(result.linkedTo).toEqual(['p1', 'p2']);
     expect(result.warnings).toMatchObject([
-      { row: 4, message: expect.stringContaining('bỏ qua dòng này') },
+      { row: 4, message: expect.stringContaining('(Tên, Ghi chú)') },
     ]);
   });
 
@@ -246,6 +257,18 @@ describe('planImport', () => {
       [8, 'Mã', expect.stringContaining('P05')],
     ]);
     expect(result.people).toEqual([]);
+  });
+
+  it('skips the row of someone deleted since the export was made', () => {
+    const result = plan([{ code: 'P1' }, { code: 'A1', generation: 1 }], {
+      ...EMPTY,
+      people: [member({ number: 1, isDeleted: true })],
+    });
+    expect(result.errors).toEqual([]);
+    expect(messages(result.warnings)).toEqual([
+      [2, 'Mã', expect.stringContaining('đã bị xoá')],
+    ]);
+    expect(result.people).toHaveLength(1);
   });
 
   it('refuses a loop of ancestors, and a couple written twice', () => {

@@ -88,8 +88,13 @@ describe('readSheetRows', () => {
     const row = ['A1', 'Lê', 'An'];
     const rows = [['Mã', 'Họ', 'Tên'], ...Array<Cell[]>(5001).fill(row)];
     expect(readSheetRows(rows, NOW).errors).toMatchObject([
-      { message: expect.stringContaining('5001 dòng') },
+      { message: expect.stringContaining('5001 người mới') },
     ]);
+    // People already in the tree add nothing: an export of them all is read.
+    const known = Array.from({ length: 5001 }, (_, i) => [`P${i}`, 'Lê', 'An']);
+    expect(
+      readSheetRows([['Mã', 'Họ', 'Tên'], ...known, row], NOW),
+    ).toMatchObject({ errors: [], people: [{ code: 'A1' }] });
   });
 
   it('lists every problem of a row, by its column', () => {

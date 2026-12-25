@@ -14,6 +14,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { cacheOptionsFor } from './cache/cache-options.js';
 import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
+import { ExportsModule } from './exports/exports.module.js';
 import { ImportsModule } from './imports/imports.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
@@ -66,6 +67,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     PeopleModule,
     ImportsModule,
+    ExportsModule,
     RemindersModule,
   ],
   controllers: [AppController],

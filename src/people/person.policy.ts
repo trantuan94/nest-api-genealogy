@@ -27,6 +27,11 @@ export class PersonPolicy {
     return hasAtLeast(user, 'admin');
   }
 
+  /** Take the whole tree away as a file, whereabouts and notes included. */
+  export(user: User | null): boolean {
+    return hasAtLeast(user, 'editor');
+  }
+
   /**
    * Read `address` and `contact`: an editor always, a member only once the
    * person has died. A living relative's whereabouts are not every member's.

@@ -130,6 +130,16 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 - **Undo** compares unions and child links with what `imports.created` says was made, and people and events by their revisions. **Anything new that hangs off a person, a union or an event must be checked in `assertUntouched`**, or an undo would take it away unseen.
 - Tests: the specs beside each file; `test/imports.integration.spec.ts` (writing, each thing that stops an undo, 5,000 people).
 
+## Exports
+
+`GET /exports/excel` (`src/exports/`, `PersonPolicy.export`: editor+, since it carries whereabouts and notes; `@AuthThrottle({ perAccount: 'user' })`; `no-store`). Each one is a log line, `Tree exported`, with the account; no table.
+
+- **The people's sheet is the import's** (`SHEET_COLUMNS`, `peopleSheet`), so a new column there needs its value in `exportPeople` (`export-rows.ts`, pure), or every row sent back would read as edited. `test/exports.integration.spec.ts` makes a tree again from its own export and compares the two.
+- **What has no column goes to "Khác"** (`OTHER_HEADER`), which the reader ignores: never drop a recorded fact silently.
+- **A `P12` row in an import is skipped**, unvalidated and uncounted against `MAX_PEOPLE`; the planner compares it with what the export writes for that person now, and warns naming the columns that differ. A person deleted since is a warning too, an unknown code an error.
+- "Hôn nhân" and "Chi" are to be read only: locked without a password, never imported.
+- The tree is read in one `repeatable read` transaction (`ExportsRepository.snapshot`). A deleted person is named nowhere, though a branch's line passes through them.
+
 ## Branches
 
 - `src/branches/`, in `PeopleModule`: `GET /branches` (a tree: each branch with its founder, `parentId`, `memberCount` and the `branches` nested in it, siblings by `order` then name), `GET /branches/:id`, `POST` / `PATCH` (name, order, notes — the founder is fixed) / `DELETE /branches/:id`, `GET /branches/:id/history` (revisions of entity `branch`). `GET /people?branch=` keeps a branch's people, sub-branches included; `GET /people/:id` carries `branchId`, the innermost branch or null.

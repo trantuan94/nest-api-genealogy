@@ -12,8 +12,10 @@ import {
   DEAD_WORDS,
   GENDER_WORDS,
   headerOf,
+  isTreeCode,
   NAME_COLUMNS,
   normalized,
+  OTHER_HEADER,
   RELATION_WORDS,
   SHEET_COLUMNS,
 } from './sheet-columns.js';
@@ -64,8 +66,17 @@ export interface SheetPerson {
   burial: SheetEvent | null;
 }
 
+/** A row of someone already in the tree: nothing of it is imported. */
+export interface RecordedRow {
+  row: number;
+  code: string;
+  /** What each of the sheet's columns says, blank ones included. */
+  written: Partial<Record<ColumnKey, string>>;
+}
+
 export interface SheetReading {
   people: SheetPerson[];
+  recorded: RecordedRow[];
   errors: RowNote[];
   warnings: RowNote[];
 }
@@ -92,13 +103,21 @@ const MAX_LENGTH: Partial<Record<ColumnKey, number>> = {
 
 const MAX_BIRTH_ORDER = 50;
 
-/** The export's own column, for people to read: never read back. */
-const IGNORED_HEADERS = new Set(['khác']);
-
 const isBlank = (cell: Cell | undefined) =>
   cell === null ||
   cell === undefined ||
   (typeof cell === 'string' && cell.trim() === '');
+
+/** The cell's text, a day Excel made of it written as the export would. */
+const writtenIn = (cell: Cell | undefined): string => {
+  if (cell === null || cell === undefined) return '';
+  if (!(cell instanceof Date)) return String(cell);
+  return [
+    cell.getUTCDate(),
+    cell.getUTCMonth() + 1,
+    cell.getUTCFullYear(),
+  ].join('/');
+};
 
 /** Where each column stands, from the header row; the problems it has. */
 const readHeader = (header: Cell[]) => {
@@ -111,7 +130,7 @@ const readHeader = (header: Cell[]) => {
     if (isBlank(cell)) continue;
     const text = String(cell);
     const key = known.get(normalized(text));
-    if (IGNORED_HEADERS.has(normalized(text))) continue;
+    if (normalized(text) === normalized(OTHER_HEADER)) continue;
     if (!key) problems.push(`Không có cột nào tên là "${text.trim()}"`);
     else if (at.has(key)) problems.push(`Cột "${text.trim()}" có hai lần`);
     else at.set(key, index);
@@ -305,6 +324,7 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
   if (problems.length > 0) {
     return {
       people: [],
+      recorded: [],
       errors: problems.map((message) => ({
         row: 1,
         code: null,
@@ -318,20 +338,25 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
     .map((cells, index) => ({ cells, row: index + 1 }))
     .slice(1)
     .filter(({ cells }) => cells.some((cell) => !isBlank(cell)));
-  if (filled.length === 0 || filled.length > MAX_PEOPLE) {
+  const codeOf = (cells: Cell[]) => {
+    const cell = cells[at.get('code')!];
+    return isBlank(cell) ? null : String(cell).trim();
+  };
+  const added = filled.filter(({ cells }) => !isTreeCode(codeOf(cells) ?? ''));
+  if (filled.length === 0 || added.length > MAX_PEOPLE) {
     const message =
       filled.length === 0
         ? 'File không có dòng nào'
-        : `File có ${filled.length} dòng, tối đa ${MAX_PEOPLE}: hãy chia thành nhiều file`;
+        : `File có ${added.length} người mới, tối đa ${MAX_PEOPLE}: hãy chia thành nhiều file`;
     return {
       people: [],
+      recorded: [],
       errors: [{ row: 1, code: null, column: null, message }],
       warnings,
     };
   }
-  const people = filled.map(({ cells, row }) => {
-    const codeCell = cells[at.get('code')!];
-    const code = isBlank(codeCell) ? null : String(codeCell).trim();
+  const people = added.map(({ cells, row }) => {
+    const code = codeOf(cells);
     const noteIn = (notes: RowNote[]) => (key: ColumnKey, message: string) => {
       notes.push({ row, code, column: headerOf(key), message });
     };
@@ -343,7 +368,15 @@ export const readSheetRows = (rows: Cell[][], now: Date): SheetReading => {
       noteIn(warnings),
     );
   });
-  return { people, errors, warnings };
+  const recorded = filled.flatMap(({ cells, row }) => {
+    const code = codeOf(cells);
+    if (code === null || !isTreeCode(code)) return [];
+    const written = Object.fromEntries(
+      [...at].map(([key, index]) => [key, writtenIn(cells[index])]),
+    );
+    return [{ row, code, written }];
+  });
+  return { people, recorded, errors, warnings };
 };
 
 /** The dates of a row as they were understood, for a dry run to show. */
