@@ -17,6 +17,7 @@ const plan = (
   rows: Row[],
   tree: CurrentTree = EMPTY,
   exported?: Map<number, Row>,
+  misread: ColumnKey[] = [],
 ) => {
   const keys = [
     ...new Set<ColumnKey>([
@@ -40,7 +41,9 @@ const plan = (
     ],
     NOW,
   );
-  expect(reading.errors).toEqual([]);
+  expect(reading.errors.map(({ column }) => column)).toEqual(
+    misread.map(headerOf),
+  );
   let next = 0;
   return planImport({
     rows: reading.people,
@@ -51,6 +54,10 @@ const plan = (
     now: NOW,
   });
 };
+
+/** The same, of a file whose cells of `misread` cannot be read, row by row. */
+const planMisread = (rows: Row[], ...misread: ColumnKey[]) =>
+  plan(rows, EMPTY, undefined, misread);
 
 const member = (fields: Partial<TreeMember> & { number: number }) => ({
   id: `p${fields.number}`,
@@ -308,6 +315,140 @@ describe('planImport', () => {
     expect(people).toHaveLength(6);
   });
 
+  it('names everyone of two loops that share people', () => {
+    const { errors } = plan([
+      { code: 'A', father: 'B', mother: 'C' },
+      { code: 'B', father: 'A' },
+      { code: 'C', father: 'B' },
+      { code: 'D', father: 'A', generation: 9 },
+    ]);
+    expect(messages(errors)).toEqual([
+      [2, null, expect.stringContaining('qua dòng 3, 4:')],
+    ]);
+  });
+
+  it('tells a wrong generation whatever cell elsewhere is misread', () => {
+    const { errors, warnings } = planMisread(
+      [
+        { code: 'A1', gender: 'Nam' },
+        { code: 'A2', father: 'A1', generation: 5 },
+        { code: 'B1', generation: 3, birth: 'zz' },
+        // Nor does a link that is wrong hide it, where it leads elsewhere.
+        { code: 'C1', father: 'ZZ' },
+      ],
+      'birth',
+    );
+    expect(messages(errors)).toEqual([
+      [3, 'Đời', expect.stringContaining('chưa có đời')],
+      [5, 'Cha', expect.stringContaining('ZZ')],
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('tells no generation that hangs on a wrong cell', () => {
+    const { errors } = planMisread(
+      [
+        { code: 'A1', gender: 'Nam', generation: 1 },
+        // `riênggg` may be a stepchild, whose generation is their own.
+        { code: 'A2', father: 'A1', relation: 'riênggg', generation: 7 },
+        { code: 'B1', gender: 'Nam', generation: 'zz' },
+        { code: 'B2', gender: 'Nam', father: 'B1' },
+        { code: 'B3', father: 'B2', generation: 4 },
+        // The father it cannot name would have placed the mother.
+        { code: 'C1', gender: 'Nữ' },
+        { code: 'C2', father: 'ZZ', mother: 'C1' },
+        { code: 'C3', mother: 'C1', generation: 4 },
+      ],
+      'relation',
+      'generation',
+    );
+    expect(messages(errors)).toEqual([
+      [8, 'Cha', expect.stringContaining('ZZ')],
+    ]);
+  });
+
+  it('tells a generation one parent gives, though the other is not placed', () => {
+    const { errors } = plan([
+      { code: 'A1', gender: 'Nam', generation: 1 },
+      { code: 'A2', gender: 'Nữ', spouseOf: 'A1', father: 'ZZ' },
+      { code: 'A3', father: 'A1', mother: 'A2', generation: 4 },
+    ]);
+    expect(messages(errors)).toEqual([
+      [3, 'Cha', expect.stringContaining('ZZ')],
+      [4, 'Đời', expect.stringContaining('đời 2')],
+    ]);
+  });
+
+  it('checks the rows whose code is repeated or blank like any other', () => {
+    const { errors } = planMisread(
+      [
+        { code: 'A1', gender: 'Nam', generation: 1 },
+        {
+          code: 'A1',
+          gender: 'Nữ',
+          birth: '1/1/1900',
+          death: '1/1/1890',
+        },
+        { code: '', father: 'ZZ' },
+        // Either A1: whether she is the mother cannot be told.
+        { code: 'A2', mother: 'A1', generation: 6 },
+      ],
+      'code',
+    );
+    expect(messages(errors)).toEqual([
+      [3, 'Mã', expect.stringContaining('dòng 2')],
+      [3, 'Mất', 'Mất trước khi sinh'],
+      [4, 'Cha', expect.stringContaining('ZZ')],
+    ]);
+  });
+
+  it('does not call a misread cell blank, and warns of the rest', () => {
+    const { warnings } = planMisread(
+      [
+        { code: 'A1', gender: 'Nm', generation: 1, birth: 'zz' },
+        { code: 'A2', gender: 'Nam', father: 'A1' },
+        { code: 'A3', father: 'A2' },
+        { code: 'A4', generation: 1, birth: '1900', dead: 'zz' },
+        { code: 'A5', generation: 1, birth: '1901' },
+        { code: 'A6' },
+      ],
+      'birth',
+      'gender',
+      'dead',
+    );
+    expect(messages(warnings)).toEqual([
+      [6, 'Đã mất', expect.stringContaining('1901')],
+      [7, null, expect.stringContaining('chưa xếp đời')],
+    ]);
+  });
+
+  it('tells nothing of a loop but the loop', () => {
+    const { errors, warnings } = plan([
+      { code: 'A1', gender: 'Nam' },
+      { code: 'A2', gender: 'Nam', father: 'A1', mother: 'A3' },
+      { code: 'A3', gender: 'Nữ', father: 'A2' },
+      { code: 'A4', mother: 'A3', generation: 5 },
+    ]);
+    expect(messages(errors)).toEqual([
+      [3, null, expect.stringContaining('qua dòng 4:')],
+    ]);
+    expect(messages(warnings)).toEqual([
+      [2, 'Đã mất', expect.stringContaining('Đã có cháu')],
+    ]);
+  });
+
+  it('follows a line of thousands, and a loop of as many', () => {
+    const line = (last: Row) => [
+      ...Array.from({ length: 4999 }, (_, index) => ({
+        code: `A${index}`,
+        father: `A${index + 1}`,
+      })),
+      { code: 'A4999', ...last },
+    ];
+    expect(plan(line({})).errors).toEqual([]);
+    expect(plan(line({ father: 'A0' })).errors).toHaveLength(1);
+  });
+
   it('refuses a loop of ancestors, and a couple written twice', () => {
     expect(
       messages(
@@ -423,6 +564,46 @@ describe('planImport', () => {
       }).duplicates;
     expect(duplicatesWith(null)).toMatchObject([{ sameAs: 'P2' }]);
     expect(duplicatesWith('p3')).toMatchObject([{ sameAs: 'P2' }]);
+  });
+
+  it('finds the child of either parent when neither has a gender', () => {
+    const result = plan(
+      [
+        { code: 'A1', name: 'Văn An', father: 'P1', birthOrder: 1 },
+        { code: 'A2', name: 'Văn An', father: 'P3', birthOrder: 1 },
+      ],
+      {
+        people: [
+          member({ number: 1, gender: 'unknown' }),
+          member({ number: 2, fullName: 'Nguyễn Văn An' }),
+          member({ number: 3, gender: 'unknown' }),
+        ],
+        unions: [{ id: 'u1', partnerAId: 'p1', partnerBId: 'p3', order: 1 }],
+        children: [
+          { unionId: 'u1', childId: 'p2', relation: 'birth', birthOrder: 1 },
+        ],
+      },
+    );
+    expect(result.duplicates).toMatchObject([
+      { row: 2, sameAs: 'P2' },
+      { row: 3, sameAs: 'P2' },
+    ]);
+  });
+
+  it('compares nobody by a name or a year that was misread', () => {
+    const { duplicates } = planMisread(
+      [
+        { code: 'A1', name: 'Văn An', father: 'A3', birthOrder: 1 },
+        { code: 'A2', name: 'Văn An', father: 'A3', birth: 'zz' },
+        { code: 'A3', generation: 1 },
+        { code: 'A4', name: '', generation: 1, birth: '1950' },
+        { code: 'A5', name: '', generation: 1, birth: '1950' },
+      ],
+      'birth',
+      'name',
+      'name',
+    );
+    expect(duplicates).toEqual([]);
   });
 
   it('compares nobody with a deleted person: an import undone is sent again', () => {

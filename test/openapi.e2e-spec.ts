@@ -53,6 +53,14 @@ describe('OpenAPI docs (e2e)', () => {
       });
     });
 
+    it('documents both answers of an import, made or tried', async () => {
+      const { body } = await request(app.getHttpServer()).get('/docs-json');
+      expect(body.paths['/imports'].post.responses).toMatchObject({
+        200: { description: expect.stringContaining('dry run') },
+        201: { description: expect.any(String) },
+      });
+    });
+
     it('serves it as YAML at /docs-yaml', async () => {
       const { text } = await request(app.getHttpServer())
         .get('/docs-yaml')

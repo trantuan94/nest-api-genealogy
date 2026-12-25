@@ -22,6 +22,7 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiConsumes,
+  ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiPayloadTooLargeResponse,
@@ -79,6 +80,7 @@ export class ImportsController {
    * @remarks With instructions and an example on sheets of their own.
    */
   @Get('template')
+  @AuthThrottle({ perIp: IMPORTS_PER_IP })
   @ApiProduces(XLSX)
   @Header('Content-Disposition', 'attachment; filename="gia-pha.xlsx"')
   async template(): Promise<StreamableFile> {
@@ -103,6 +105,7 @@ export class ImportsController {
       properties: { file: { type: 'string', format: 'binary' } },
     },
   })
+  @ApiCreatedResponse({ description: 'The people were added' })
   @ApiOkResponse({ description: 'A dry run: what the file would do' })
   @ApiBadRequestResponse({
     description:

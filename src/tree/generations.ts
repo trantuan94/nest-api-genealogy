@@ -79,36 +79,45 @@ export const computeGenerations = (tree: Tree): Generations => {
 
   const roots = new Set<string>();
   const generationOf = new Map<string, number | null>();
-  const visiting = new Set<string>();
-  const earliest = (values: (number | null)[]) => {
-    const known = values.filter((value): value is number => value !== null);
+  const earliest = (ids: string[]) => {
+    // One not known yet is being placed itself: a cycle, broken here.
+    const known = ids
+      .map((id) => generationOf.get(id) ?? null)
+      .filter((value): value is number => value !== null);
     return known.length > 0 ? Math.min(...known) : null;
   };
 
-  const generation = (id: string): number | null => {
-    if (generationOf.has(id)) return generationOf.get(id)!;
-    if (visiting.has(id)) return null;
-    visiting.add(id);
-    const person = people.get(id)!;
-    const parents = lineParents.get(id) ?? [];
-    const partners =
-      person.lineage === 'spouse' ? (memberPartners.get(id) ?? []) : [];
-    let value: number | null;
-    if (parents.length > 0) {
-      const parent = earliest(parents.map(generation));
-      value = parent === null ? null : parent + 1;
-    } else if (partners.length > 0) {
-      value = earliest(partners.map(generation));
-    } else {
-      roots.add(id);
-      value = person.generation;
+  // In a loop, not by recursion: a line may be thousands of people long.
+  for (const { id: start } of tree.people) {
+    if (generationOf.has(start)) continue;
+    const path = [start];
+    const visiting = new Set(path);
+    while (path.length > 0) {
+      const id = path.at(-1)!;
+      const person = people.get(id)!;
+      const parents = lineParents.get(id) ?? [];
+      const partners =
+        person.lineage === 'spouse' ? (memberPartners.get(id) ?? []) : [];
+      const deciding = parents.length > 0 ? parents : partners;
+      const next = deciding.find(
+        (other) => !generationOf.has(other) && !visiting.has(other),
+      );
+      if (next !== undefined) {
+        path.push(next);
+        visiting.add(next);
+        continue;
+      }
+      if (deciding.length === 0) {
+        roots.add(id);
+        generationOf.set(id, person.generation);
+      } else {
+        const by = earliest(deciding);
+        generationOf.set(id, by !== null && parents.length > 0 ? by + 1 : by);
+      }
+      path.pop();
+      visiting.delete(id);
     }
-    visiting.delete(id);
-    generationOf.set(id, value);
-    return value;
-  };
-
-  for (const person of tree.people) generation(person.id);
+  }
   return { generationOf, roots };
 };
 
