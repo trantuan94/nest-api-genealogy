@@ -10,7 +10,6 @@ import { BranchesRepository } from '../branches/branches.repository.js';
 import { branches } from '../branches/branches.table.js';
 import type { Pagination } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
-import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { eventHistory } from '../events/event-response.js';
 import type { ExportRow } from '../sheet/person-rows.js';
 import { ExportsService } from '../exports/exports.service.js';
@@ -20,7 +19,7 @@ import { personCodeOf } from '../people/person-code.js';
 import { fullNameOf, type PersonRow } from '../people/person.js';
 import { personHistory } from '../people/person-response.js';
 import { type ChangeContext, Revisions } from '../revisions/revisions.js';
-import { TreeGenerations } from '../tree/tree-generations.js';
+import { TreeStructure } from '../tree/tree-structure.js';
 import { TreeRepository, type Union } from '../tree/tree.repository.js';
 import type { RevisionEntry } from '../revisions/revision-entry.js';
 import { unionHistory } from '../tree/tree.service.js';
@@ -109,7 +108,7 @@ export class ImportsService {
     private readonly imports: ImportsRepository,
     private readonly people: PeopleRepository,
     private readonly tree: TreeRepository,
-    private readonly generations: TreeGenerations,
+    private readonly structure: TreeStructure,
     private readonly branches: BranchesRepository,
     private readonly revisions: Revisions,
     private readonly exports: ExportsService,
@@ -138,8 +137,7 @@ export class ImportsService {
     context: ChangeContext,
   ) {
     const reading = await this.read(file);
-    return this.imports.transaction(async (tx) => {
-      await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
+    return this.structure.change(context, async (tx) => {
       // One for each person, and at most two unions: a couple, and parents.
       const ids = await this.imports.newIds(reading.people.length * 3, tx);
       const tree = await this.imports.currentTree(tx);
@@ -196,8 +194,7 @@ export class ImportsService {
    * the history. 409 once anything it made was changed, added to or linked.
    */
   async undo(id: string, context: ChangeContext): Promise<ImportSummary> {
-    const undone = await this.imports.transaction(async (tx) => {
-      await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
+    const undone = await this.structure.change(context, async (tx) => {
       const row = await this.imports.lock(id, tx);
       if (!row) throw new NotFoundException('Import not found');
       if (row.undoneAt) {
@@ -207,7 +204,6 @@ export class ImportsService {
       const persons = await this.imports.lockPeople(created.personIds, tx);
       await this.assertUntouched(tx, created, persons);
       await this.takeBack(tx, created, persons, context);
-      await this.generations.recompute(tx, context);
       return (await this.imports.updateById(
         id,
         { undoneAt: new Date(), undoneBy: context.actorId },
@@ -303,8 +299,6 @@ export class ImportsService {
       ],
       context,
     );
-    // The new people's are already right; one already here may gain one.
-    await this.generations.recompute(tx, context);
     return {
       created: {
         personIds: added.map((person) => person.id),

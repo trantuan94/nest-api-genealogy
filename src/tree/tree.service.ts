@@ -7,7 +7,6 @@ import {
 import { and, inArray, isNull } from 'drizzle-orm';
 import type { DrizzleTx } from '../database/database.js';
 import { isUniqueViolation } from '../database/pg-errors.js';
-import { advisoryXactLock, TREE_STRUCTURE_LOCK } from '../database/pg-locks.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { PeopleService } from '../people/people.service.js';
 import { people } from '../people/people.table.js';
@@ -16,7 +15,7 @@ import { type ChangeContext, Revisions } from '../revisions/revisions.js';
 import { entriesOf } from '../revisions/revision-entry.js';
 import { suggestChildLineage, suggestPartnerLineage } from './generations.js';
 import { EventsRepository } from '../events/events.repository.js';
-import { TreeGenerations } from './tree-generations.js';
+import { TreeStructure } from './tree-structure.js';
 import { TreeRepository, type Union } from './tree.repository.js';
 import type {
   CreateUnion,
@@ -47,10 +46,9 @@ const partnersOf = (union: Pick<Union, 'partnerAId' | 'partnerBId'>) =>
 const UNION_NOT_FOUND = 'Union not found';
 
 /**
- * The tree's shape: unions and their children. Every write takes
- * `TREE_STRUCTURE_LOCK`, refuses a cycle (`TreeRepository.wouldCycle`),
- * records the union's revision and recomputes the generations
- * (`TreeGenerations`), all on one transaction.
+ * The tree's shape: unions and their children. Every write
+ * is a `TreeStructure.change`, refuses a cycle (`TreeRepository.wouldCycle`)
+ * and records the union's revision, all on one transaction.
  */
 @Injectable()
 export class TreeService {
@@ -58,7 +56,7 @@ export class TreeService {
     private readonly tree: TreeRepository,
     private readonly peopleRows: PeopleRepository,
     private readonly people: PeopleService,
-    private readonly generations: TreeGenerations,
+    private readonly structure: TreeStructure,
     private readonly revisions: Revisions,
     private readonly events: EventsRepository,
   ) {}
@@ -71,7 +69,7 @@ export class TreeService {
 
   /** 409 when the couple already has a union. */
   async createUnion(input: CreateUnion, context: ChangeContext) {
-    const id = await this.structural(context, async (tx) => {
+    const id = await this.structure.change(context, async (tx) => {
       await this.assertLive(tx, partnersOf(input));
       const union = await this.insertUnion(tx, input);
       await this.revisions.record(tx, unionHistory.created(union), context);
@@ -85,7 +83,7 @@ export class TreeService {
    * already has one, or when the new partner is a descendant of its children.
    */
   async updateUnion(id: string, patch: UpdateUnion, context: ChangeContext) {
-    await this.structural(context, async (tx) => {
+    await this.structure.change(context, async (tx) => {
       const union = await this.lockUnion(tx, id);
       if (patch.partnerBId !== undefined) {
         if (union.partnerBId !== null) {
@@ -117,7 +115,7 @@ export class TreeService {
 
   /** 409 while it has children: unlink them first. */
   async deleteUnion(id: string, context: ChangeContext): Promise<void> {
-    await this.structural(context, async (tx) => {
+    await this.structure.change(context, async (tx) => {
       const union = await this.lockUnion(tx, id);
       if (union.children.length > 0) {
         throw new ConflictException(
@@ -144,7 +142,7 @@ export class TreeService {
     input: PutChild,
     context: ChangeContext,
   ) {
-    await this.structural(context, async (tx) => {
+    await this.structure.change(context, async (tx) => {
       const union = await this.lockUnion(tx, unionId);
       await this.assertLive(tx, [personId]);
       await this.assertNoCycle(tx, partnersOf(union), [personId]);
@@ -163,7 +161,7 @@ export class TreeService {
     personId: string,
     context: ChangeContext,
   ): Promise<void> {
-    await this.structural(context, async (tx) => {
+    await this.structure.change(context, async (tx) => {
       const union = await this.lockUnion(tx, unionId);
       if (!(await this.tree.removeChild(unionId, personId, tx))) {
         throw new NotFoundException('This person is not a child of the union');
@@ -187,7 +185,7 @@ export class TreeService {
     context: ChangeContext,
   ): Promise<{ person: Person; union: Union }> {
     const { unionId, relation, birthOrder, lineage, ...fields } = input;
-    const ids = await this.structural(context, async (tx) => {
+    const ids = await this.structure.change(context, async (tx) => {
       const [parent] = await this.assertLive(tx, [parentId]);
       const union = await this.unionForChild(tx, parent!.id, unionId, context);
       const parents = await this.peopleRows.find(
@@ -223,7 +221,7 @@ export class TreeService {
     context: ChangeContext,
   ): Promise<{ person: Person; union: Union }> {
     const { order, lineage, ...fields } = input;
-    const ids = await this.structural(context, async (tx) => {
+    const ids = await this.structure.change(context, async (tx) => {
       const [partner] = await this.assertLive(tx, [personId]);
       const spouse = await this.people.createIn(
         tx,
@@ -263,22 +261,6 @@ export class TreeService {
     const page = await this.revisions.historyOf('union', id, pagination);
     if (page.total === 0) throw new NotFoundException(UNION_NOT_FOUND);
     return page;
-  }
-
-  /**
-   * `work` under `TREE_STRUCTURE_LOCK`, then the generations recomputed, on
-   * one transaction.
-   */
-  private structural<T>(
-    context: ChangeContext,
-    work: (tx: DrizzleTx) => Promise<T>,
-  ): Promise<T> {
-    return this.peopleRows.transaction(async (tx) => {
-      await advisoryXactLock(tx, TREE_STRUCTURE_LOCK);
-      const result = await work(tx);
-      await this.generations.recompute(tx, context);
-      return result;
-    });
   }
 
   private async unionForChild(
@@ -355,7 +337,11 @@ export class TreeService {
     }
   }
 
-  /** The live people `ids`, in that order; 404 when one is missing or deleted. */
+  /**
+   * The live people `ids`, in that order; 404 when one is missing or deleted.
+   * Not locked: someone deleted at the same moment stays linked, as they would
+   * be when deleted right after. A deleted person keeps their unions.
+   */
   private async assertLive(tx: DrizzleTx, ids: string[]) {
     const rows = await this.peopleRows.find(
       and(inArray(people.id, ids), isNull(people.deletedAt)),

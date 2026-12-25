@@ -572,4 +572,102 @@ describe('Family tree (integration)', () => {
       after: { generation: 6, names: [{ value: 'Mới' }] },
     });
   });
+
+  it.each([
+    ['right after', false],
+    ['at the same moment', true],
+  ])(
+    'leaves the same tree when someone is deleted %s they are linked',
+    async (_, atOnce) => {
+      const root = await founder();
+      const { body: wife } = await http()
+        .post('/people')
+        .set(editor)
+        .send({ ...fields('Bà', 'female'), lineage: 'spouse' })
+        .expect(201);
+      const link = async () =>
+        (
+          await http()
+            .post('/unions')
+            .set(editor)
+            .send({ partnerAId: root.id, partnerBId: wife.id })
+            .expect(201)
+        ).body.id as string;
+
+      let union: string;
+      if (atOnce) {
+        const gate = new Client({ connectionString: process.env.DATABASE_URL });
+        await gate.connect();
+        try {
+          await gate.query('begin');
+          await gate.query(
+            'update app.people set deleted_at = now() where id = $1',
+            [wife.id],
+          );
+          const linking = link();
+          // Whether or not the link waits for the delete, it is under way.
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          await gate.query('commit');
+          union = await linking;
+        } finally {
+          await gate.end();
+        }
+      } else {
+        union = await link();
+        await http()
+          .delete(`/people/${wife.id}`)
+          .set(await as('admin'))
+          .expect(204);
+      }
+
+      const { rows } = await db.execute<{ id: string }>(
+        sql`select u.id, p.generation, p.deleted_at is not null as deleted
+            from app.unions u join app.people p on p.id = u.partner_b_id`,
+      );
+      expect(rows).toEqual([{ id: union, generation: 1, deleted: true }]);
+      const { person: child } = await addChild(root.id, fields('Con'));
+      expect(child.generation).toBe(2);
+    },
+  );
+
+  it('answers a new lineage with the generation it gives', async () => {
+    const root = await founder();
+    const { person: wife } = await addSpouse(root.id, {
+      ...fields('Bà', 'female'),
+      lineage: 'member',
+    });
+    expect(wife.generation).toBeNull();
+    const { body } = await http()
+      .patch(`/people/${wife.id}`)
+      .set(editor)
+      .send({ lineage: 'spouse' })
+      .expect(200);
+    expect(body).toMatchObject({ lineage: 'spouse', generation: 1 });
+  });
+
+  it('links nobody deleted', async () => {
+    const root = await founder();
+    const gone = await founder();
+    await http()
+      .delete(`/people/${gone.id}`)
+      .set(await as('admin'))
+      .expect(204);
+    const { body: union } = await http()
+      .post('/unions')
+      .set(editor)
+      .send({ partnerAId: root.id })
+      .expect(201);
+    const partner = { partnerBId: gone.id };
+    for (const link of [
+      http()
+        .post('/unions')
+        .send({ partnerAId: root.id, ...partner }),
+      http().patch(`/unions/${union.id}`).send(partner),
+      http().put(`/unions/${union.id}/children/${gone.id}`).send({}),
+      http().post(`/people/${gone.id}/children`).send(fields('Con')),
+      http().post(`/people/${gone.id}/spouses`).send(fields('Bà', 'female')),
+    ]) {
+      await link.set(editor).expect(404);
+    }
+  });
 });
