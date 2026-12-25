@@ -1,6 +1,7 @@
 import type { PaginatedResult } from '../database/base-pg.repository.js';
 import {
   ACCOUNT_FIELDS,
+  EDITORIAL_FIELDS,
   fullNameOf,
   type Person,
   type PersonVisibility,
@@ -39,7 +40,11 @@ export type PersonSnapshot = ReturnType<typeof toPersonSnapshot>;
 export const personHistory = entriesOf('person', toPersonSnapshot);
 
 /** An editor's view: everything. */
-export const FULL_VIEW: PersonVisibility = { sensitive: true, account: true };
+export const FULL_VIEW: PersonVisibility = {
+  sensitive: true,
+  account: true,
+  editorial: true,
+};
 
 /**
  * Drops what the reader may not see. Left out, not nulled: a null would
@@ -47,12 +52,13 @@ export const FULL_VIEW: PersonVisibility = { sensitive: true, account: true };
  */
 export const withoutHidden = <T extends Record<string, unknown>>(
   view: T,
-  { sensitive, account }: PersonVisibility,
+  { sensitive, account, editorial }: PersonVisibility,
 ): T => {
-  if (sensitive && account) return view;
+  if (sensitive && account && editorial) return view;
   const redacted: Record<string, unknown> = { ...view };
   if (!sensitive) for (const field of SENSITIVE_FIELDS) delete redacted[field];
   if (!account) for (const field of ACCOUNT_FIELDS) delete redacted[field];
+  if (!editorial) for (const field of EDITORIAL_FIELDS) delete redacted[field];
   return redacted as T;
 };
 

@@ -236,6 +236,32 @@ describe('People (integration)', () => {
       .expect(({ body }) => expect(body.address).toBe(AN.address));
   });
 
+  it('shows the notes on a person, living or dead, to editors only', async () => {
+    const member = await as('member');
+    const editor = await as('editor');
+    const NOTES = 'Theo lời kể, chưa kiểm chứng';
+    const { id } = await create(editor.auth, { ...AN, notes: NOTES });
+
+    for (const isLiving of [true, false]) {
+      await http()
+        .patch(`/people/${id}`)
+        .set(editor.auth)
+        .send({ isLiving, bio: `Tiểu sử ${isLiving}` })
+        .expect(200);
+      for (const path of [
+        '/people',
+        `/people/${id}`,
+        `/people/${id}/history`,
+      ]) {
+        const asMember = await http().get(path).set(member.auth).expect(200);
+        expect(asMember.text).not.toContain('"notes"');
+        expect(asMember.text).toContain('Tiểu sử');
+        const asEditor = await http().get(path).set(editor.auth).expect(200);
+        expect(asEditor.text).toContain(NOTES);
+      }
+    }
+  });
+
   it('finds a person by any name, with or without the surname, and by Hán characters', async () => {
     const editor = await as('editor');
     const { id } = await create(editor.auth);

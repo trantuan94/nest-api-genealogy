@@ -45,6 +45,11 @@ export class PersonPolicy {
     return hasAtLeast(user, 'editor');
   }
 
+  /** Read the notes on a person: an editor's, dead or alive. */
+  readNotes(user: User | null): boolean {
+    return hasAtLeast(user, 'editor');
+  }
+
   /** What `user` sees of `person`. */
   visibility(
     user: User | null,
@@ -53,6 +58,12 @@ export class PersonPolicy {
     return {
       sensitive: this.readSensitive(user, person),
       account: this.readAccount(user),
+      editorial: this.readNotes(user),
     };
+  }
+
+  /** What `user` sees of its own linked person: all but the editors' notes. */
+  ownVisibility(user: User | null): PersonVisibility {
+    return { sensitive: true, account: true, editorial: this.readNotes(user) };
   }
 }
