@@ -11,7 +11,7 @@ import type { App } from 'supertest/types.js';
 import writeWorkbook from 'write-excel-file/node';
 import { AppModule } from '../src/app.module.js';
 import type { Database } from '../src/database/database.js';
-import { type ColumnKey, headerOf } from '../src/imports/sheet-columns.js';
+import { type ColumnKey, headerOf } from '../src/sheet/sheet-columns.js';
 
 type Row = Partial<Record<ColumnKey, string>>;
 type Auth = Record<string, string>;

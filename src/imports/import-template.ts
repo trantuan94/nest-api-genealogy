@@ -1,12 +1,12 @@
 import writeWorkbook, { type Cell } from 'write-excel-file/node';
-import { peopleSheet, peopleSheets, textCell } from './people-sheet.js';
+import { peopleSheet, peopleSheets, textCell } from '../sheet/people-sheet.js';
 import {
   type ColumnKey,
   PEOPLE_SHEET,
   SHEET_COLUMNS,
   type SheetColumn,
-} from './sheet-columns.js';
-import { MAX_PEOPLE } from './workbook.js';
+} from '../sheet/sheet-columns.js';
+import { MAX_PEOPLE } from '../sheet/workbook.js';
 
 const COLUMNS: readonly SheetColumn[] = SHEET_COLUMNS;
 export const EXAMPLE_SHEET = 'Ví dụ';

@@ -8,7 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { todayInVietnam } from '../events/event-date.js';
-import { XLSX } from '../imports/people-sheet.js';
+import { XLSX } from '../sheet/people-sheet.js';
 import { PersonPolicy } from '../people/person.policy.js';
 import { StrictThrottle } from '../throttling/throttles.js';
 import type { User } from '../users/user.js';

@@ -18,13 +18,17 @@ import {
 import { parentsIn } from '../tree/parents.js';
 import { type ChildRelation, MAX_UNION_ORDER } from '../tree/unions.table.js';
 import { findLoops } from './loops.js';
-import { type ColumnKey, headerOf, normalized } from './sheet-columns.js';
+import {
+  type ColumnKey,
+  headerOf,
+  normalized,
+} from '../sheet/sheet-columns.js';
 import type {
   RecordedRow,
   RowNote,
   SheetEvent,
   SheetPerson,
-} from './sheet-rows.js';
+} from '../sheet/sheet-rows.js';
 
 export interface TreeMember {
   id: string;

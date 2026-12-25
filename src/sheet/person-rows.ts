@@ -1,62 +1,17 @@
-import type { RecordedDate } from '../events/event-date.js';
-import type { EventKind } from '../events/events.table.js';
-import { describeDate, writeDateText } from '../imports/date-text.js';
 import {
-  type ColumnKey,
-  headerOf,
-  NAME_COLUMNS,
-} from '../imports/sheet-columns.js';
+  type ExportEvent,
+  type ExportPerson,
+  type ExportTree,
+  grouped,
+  nameAndCode,
+  sorted,
+} from './export-tree.js';
+import { describeDate, writeDateText } from '../events/date-text.js';
+import { type ColumnKey, headerOf, NAME_COLUMNS } from './sheet-columns.js';
 import { personCodeOf } from '../people/person-code.js';
-import { fullNameOf, type Person, type PersonName } from '../people/person.js';
+import type { PersonName } from '../people/person.js';
 import type { NameKind } from '../people/people.table.js';
 import { parentsIn } from '../tree/parents.js';
-import type { ChildRelation } from '../tree/unions.table.js';
-
-export type ExportPerson = Pick<
-  Person,
-  | 'id'
-  | 'number'
-  | 'surname'
-  | 'names'
-  | 'gender'
-  | 'lineage'
-  | 'generation'
-  | 'isLiving'
-  | 'hometown'
-  | 'bio'
-  | 'notes'
-  | 'address'
-  | 'contact'
->;
-
-export interface ExportUnion {
-  id: string;
-  partnerAId: string;
-  partnerBId: string | null;
-  order: number;
-}
-
-export interface ExportEvent extends RecordedDate {
-  personId: string | null;
-  unionId: string | null;
-  kind: EventKind;
-  place: string | null;
-  notes: string | null;
-}
-
-export interface ExportTree {
-  /** The live people only; a union or a child may name one who is not. */
-  people: ExportPerson[];
-  unions: ExportUnion[];
-  children: {
-    unionId: string;
-    childId: string;
-    relation: ChildRelation;
-    birthOrder: number | null;
-  }[];
-  /** Oldest first. */
-  events: ExportEvent[];
-}
 
 /** A person as a row of the import's sheet; a column left out is blank. */
 export type ExportRow = Partial<Record<ColumnKey, string>>;
@@ -66,13 +21,6 @@ export interface ExportedPerson {
   row: ExportRow;
   /** What is recorded and has no column, a line each. */
   other: string[];
-}
-
-export interface ExportedMarriage {
-  partners: [ExportPerson, ExportPerson];
-  order: number;
-  marriage?: ExportEvent;
-  divorce?: ExportEvent;
 }
 
 /** A couple as one row says it: `on` is the row's person, `of` the other. */
@@ -98,30 +46,6 @@ const EVENT_COLUMNS = [
   ['death', 'deathPlace'],
   ['burial', 'burialPlace'],
 ] as const;
-
-export const nameAndCode = (person: ExportPerson) =>
-  `${fullNameOf(person)} (${personCodeOf(person.number)})`;
-
-const grouped = <T>(items: T[], keysOf: (item: T) => (string | null)[]) => {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    for (const key of keysOf(item)) {
-      if (key === null) continue;
-      const group = groups.get(key);
-      if (group) group.push(item);
-      else groups.set(key, [item]);
-    }
-  }
-  return groups;
-};
-
-/** By generation, those with none last, then as they were recorded. */
-const inOrder = (a: ExportPerson, b: ExportPerson) =>
-  (a.generation ?? Infinity) - (b.generation ?? Infinity) ||
-  a.number - b.number;
-
-/** `Infinity - Infinity` is NaN, which `||` passes over. */
-const sorted = (people: ExportPerson[]) => [...people].sort(inOrder);
 
 const nameColumns = (names: PersonName[]) => {
   const row: ExportRow = {};
@@ -237,28 +161,4 @@ export const exportPeople = (tree: ExportTree): ExportedPerson[] => {
     }
     return { person, row, other };
   });
-};
-
-/** The couples, both live, by the first partner and the rank of the union. */
-export const exportMarriages = (tree: ExportTree): ExportedMarriage[] => {
-  const eventsOf = grouped(tree.events, (event) => [event.unionId]);
-  const unionsOf = grouped(tree.unions, (union) => [union.partnerAId]);
-  const byId = new Map(tree.people.map((person) => [person.id, person]));
-  return sorted(tree.people).flatMap((person) =>
-    (unionsOf.get(person.id) ?? [])
-      .sort((a, b) => a.order - b.order)
-      .flatMap((union) => {
-        const partner = union.partnerBId && byId.get(union.partnerBId);
-        if (!partner) return [];
-        const events = eventsOf.get(union.id) ?? [];
-        return [
-          {
-            partners: [person, partner] satisfies [unknown, unknown],
-            order: union.order,
-            marriage: events.find((event) => event.kind === 'marriage'),
-            divorce: events.find((event) => event.kind === 'divorce'),
-          },
-        ];
-      }),
-  );
 };

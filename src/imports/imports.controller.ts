@@ -39,8 +39,8 @@ import { StrictThrottle } from '../throttling/throttles.js';
 import type { User } from '../users/user.js';
 import { importTemplate } from './import-template.js';
 import { type ImportSummary, ImportsService } from './imports.service.js';
-import { XLSX } from './people-sheet.js';
-import { MAX_FILE_BYTES } from './workbook.js';
+import { XLSX } from '../sheet/people-sheet.js';
+import { MAX_FILE_BYTES } from '../sheet/workbook.js';
 
 /** Files a window: enough for a dry run after each correction. */
 const IMPORTS_PER_IP = 60;

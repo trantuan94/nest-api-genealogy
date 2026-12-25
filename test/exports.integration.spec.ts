@@ -14,7 +14,7 @@ import type { App } from 'supertest/types.js';
 import writeWorkbook from 'write-excel-file/node';
 import { AppModule } from '../src/app.module.js';
 import type { Database } from '../src/database/database.js';
-import { SHEET_COLUMNS } from '../src/imports/sheet-columns.js';
+import { SHEET_COLUMNS } from '../src/sheet/sheet-columns.js';
 import { importTemplate } from '../src/imports/import-template.js';
 
 type Auth = Record<string, string>;

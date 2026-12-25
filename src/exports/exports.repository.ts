@@ -8,7 +8,7 @@ import type { PersonName } from '../people/person.js';
 import { people, personNames } from '../people/people.table.js';
 import type { TreePerson } from '../tree/generations.js';
 import { unionChildren, unions } from '../tree/unions.table.js';
-import type { ExportTree } from './export-rows.js';
+import type { ExportTree } from '../sheet/export-tree.js';
 
 /** The whole tree, read in a statement a table. */
 @Injectable()
