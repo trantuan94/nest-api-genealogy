@@ -16,7 +16,7 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthThrottle } from '../throttling/throttles.js';
+import { StrictThrottle } from '../throttling/throttles.js';
 import { PeopleService } from '../people/people.service.js';
 import { toUserResponse } from '../users/user-response.js';
 import type { User } from '../users/user.js';
@@ -64,7 +64,7 @@ export class AuthController {
    * the email is taken.
    */
   @Public()
-  @AuthThrottle()
+  @StrictThrottle()
   @Post('sign-up')
   async signUp(@Body({ schema: signUpSchema }) body: SignUp) {
     return toUserResponse(await this.users.register(body));
@@ -77,7 +77,7 @@ export class AuthController {
    * single-use refresh token.
    */
   @Public()
-  @AuthThrottle({ perIp: 30, perAccount: 'email' })
+  @StrictThrottle({ perIp: 30, perAccount: 'email' })
   @Post('sign-in')
   @HttpCode(200)
   async signIn(@Body({ schema: signInSchema }) body: SignIn) {
@@ -94,7 +94,7 @@ export class AuthController {
    * sign-in, since two parties hold it.
    */
   @Public()
-  @AuthThrottle()
+  @StrictThrottle()
   @Post('refresh')
   @HttpCode(200)
   refresh(@Body({ schema: refreshTokenSchema }) body: RefreshTokenBody) {
@@ -125,7 +125,7 @@ export class AuthController {
   @Public()
   @ApiBadRequestResponse({ description: 'The body is not valid' })
   @ApiServiceUnavailableResponse({ description: RESET_OFF })
-  @AuthThrottle()
+  @StrictThrottle()
   @Post('forgot-password')
   @HttpCode(202)
   forgotPassword(
@@ -148,7 +148,7 @@ export class AuthController {
       '`RESET_LINK_INVALID`: the link is unknown, used or expired; or the body is not valid',
   })
   @ApiServiceUnavailableResponse({ description: RESET_OFF })
-  @AuthThrottle()
+  @StrictThrottle()
   @Post('reset-password')
   @HttpCode(204)
   async resetPassword(
@@ -190,7 +190,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Can.Anyone()
   @AllowPending()
-  @AuthThrottle({ perAccount: 'user' })
+  @StrictThrottle({ perAccount: 'user' })
   @Patch('me/password')
   @HttpCode(204)
   async changePassword(

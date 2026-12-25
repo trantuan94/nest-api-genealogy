@@ -1,5 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common';
-import { AuthThrottle, THROTTLERS } from './throttles.js';
+import { StrictThrottle, THROTTLERS } from './throttles.js';
 
 /** A handler decorated as a route would be, and a context naming it. */
 const contextFor = (decorate: MethodDecorator): ExecutionContext => {
@@ -21,7 +21,7 @@ const trackerOf = (
 ) => Promise.resolve(account.getTracker!(req, context));
 
 describe('the account throttler', () => {
-  const signIn = contextFor(AuthThrottle({ perAccount: 'email' }));
+  const signIn = contextFor(StrictThrottle({ perAccount: 'email' }));
 
   it('counts one IPv6 /64 as one address, so rotating within it gains nothing', async () => {
     const body = { email: 'An@Example.com' };
@@ -48,7 +48,7 @@ describe('the account throttler', () => {
   });
 
   it('counts the signed-in user where the route says so, whatever the address', async () => {
-    const changePassword = contextFor(AuthThrottle({ perAccount: 'user' }));
+    const changePassword = contextFor(StrictThrottle({ perAccount: 'user' }));
     expect(
       await trackerOf(changePassword, {
         ip: '2001:db8::1',
@@ -58,7 +58,7 @@ describe('the account throttler', () => {
   });
 
   it('skips a route without a per-account limit', async () => {
-    expect(await account.skipIf!(contextFor(AuthThrottle()))).toBe(true);
+    expect(await account.skipIf!(contextFor(StrictThrottle()))).toBe(true);
     expect(await account.skipIf!(signIn)).toBe(false);
   });
 });

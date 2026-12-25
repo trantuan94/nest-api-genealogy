@@ -11,7 +11,7 @@ import { Public } from '@nestjs/authentication';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { HtmlPage } from '../pages/html-page.js';
-import { AuthThrottle } from '../throttling/throttles.js';
+import { StrictThrottle } from '../throttling/throttles.js';
 import {
   PASSWORD_MAX,
   PASSWORD_MIN,
@@ -44,7 +44,7 @@ export class PasswordResetPageController {
   constructor(private readonly resets: PasswordResets) {}
 
   @HtmlPage()
-  @AuthThrottle()
+  @StrictThrottle()
   @Get()
   form(
     @Query('token') token: unknown,
@@ -61,7 +61,7 @@ export class PasswordResetPageController {
   }
 
   @HtmlPage()
-  @AuthThrottle()
+  @StrictThrottle()
   @Post()
   @HttpCode(200)
   async reset(

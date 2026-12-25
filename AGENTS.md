@@ -132,7 +132,7 @@ The domain's words are in [GLOSSARY.md](./GLOSSARY.md), its decisions in [docs/a
 
 ## Exports
 
-`GET /exports/excel` (`src/exports/`, `PersonPolicy.export`: editor+, since it carries whereabouts and notes; `@AuthThrottle({ perAccount: 'user' })`; `no-store`). Each one is a log line, `Tree exported`, with the account; no table.
+`GET /exports/excel` (`src/exports/`, `PersonPolicy.export`: editor+, since it carries whereabouts and notes; `@StrictThrottle({ perAccount: 'user' })`; `no-store`). Each one is a log line, `Tree exported`, with the account; no table.
 
 - **The people's sheet is the import's** (`SHEET_COLUMNS`, `peopleSheet`), so a new column there needs its value in `exportPeople` (`export-rows.ts`, pure), or every row sent back would read as edited. `test/exports.integration.spec.ts` makes a tree again from its own export and compares the two.
 - **What has no column goes to "Khác"** (`OTHER_HEADER`), which the reader ignores: never drop a recorded fact silently.
@@ -179,7 +179,7 @@ Mail goes through `@nestjs/mail` (first-party, no nodemailer): `MailingModule` (
 
 `@nestjs/throttler` (`src/throttling/`), its counts in Redis (`RedisThrottlerStorage`, keys `<CACHE_NAMESPACE>:throttle:*`, a SHA-256 of route and tracker: no address or email), so every instance shares one count. `ThrottlingModule` is imported between `AuthenticationModule` and `AuthorizationModule`: its guard runs after the user is set, which a per-user limit needs.
 
-- **Throttlers** (`THROTTLERS`, `throttles.ts`): `default`, 100 a minute per IP and route, everywhere; `auth`, 20 per IP and route per 15 minutes, only on `@AuthThrottle()` routes (sign-in 30, an import 60: a dry run follows each correction); `account`, 10 per account and route per 15 minutes, on `@AuthThrottle({ perAccount })` — sign-in by email AND IP (by email alone, anyone could lock its owner out), the password change and the exports by the signed-in user. An address is counted as the package counts it (`normalizeIp`): an IPv6 one by its /64, which one client holds whole. A new route that checks a credential, or that reads or makes a whole file, takes `@AuthThrottle`; an editor's ordinary writes are held by `default` alone.
+- **Throttlers** (`THROTTLERS`, `throttles.ts`): `default`, 100 a minute per IP and route, everywhere; `strict`, 20 per IP and route per 15 minutes, only on `@StrictThrottle()` routes (sign-in 30, an import 60: a dry run follows each correction); `account`, 10 per account and route per 15 minutes, on `@StrictThrottle({ perAccount })` — sign-in by email AND IP (by email alone, anyone could lock its owner out), the password change and the exports by the signed-in user. An address is counted as the package counts it (`normalizeIp`): an IPv6 one by its /64, which one client holds whole. A new route that checks a credential, or that reads or makes a whole file, takes `@StrictThrottle`; an editor's ordinary writes are held by `default` alone.
 - 429 with `Retry-After` (seconds), which `AppThrottlerGuard` adds: a named throttler sets only `Retry-After-<name>`.
 - **Fails open**: while Redis is down, partitioned (`rejectInFlight` lets the timeout reach a command already sent) or slower than `CACHE_OPERATION_TIMEOUT_MS`, requests pass uncounted, with a warning at most every 5s. The limits do not hold during an outage; sign-in does.
 - `/health/*` is `@SkipThrottle()`: an orchestrator answered 429 would take a healthy instance out.

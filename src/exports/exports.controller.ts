@@ -10,7 +10,7 @@ import {
 import { todayInVietnam } from '../events/event-date.js';
 import { XLSX } from '../imports/people-sheet.js';
 import { PersonPolicy } from '../people/person.policy.js';
-import { AuthThrottle } from '../throttling/throttles.js';
+import { StrictThrottle } from '../throttling/throttles.js';
 import type { User } from '../users/user.js';
 import { bookQuerySchema, type BookQuery } from './exports.schemas.js';
 import { ExportsService } from './exports.service.js';
@@ -33,7 +33,7 @@ export class ExportsController {
    */
   @Get('excel')
   @Can(PersonPolicy, 'export')
-  @AuthThrottle({ perAccount: 'user' })
+  @StrictThrottle({ perAccount: 'user' })
   @ApiProduces(XLSX)
   @Header('Cache-Control', 'no-store')
   async excel(@CurrentUser() user: User): Promise<StreamableFile> {
@@ -51,7 +51,7 @@ export class ExportsController {
    */
   @Get('pdf')
   @Can(PersonPolicy, 'read')
-  @AuthThrottle({ perAccount: 'user' })
+  @StrictThrottle({ perAccount: 'user' })
   @ApiProduces(PDF)
   @ApiNotFoundResponse({ description: 'No such branch' })
   @Header('Cache-Control', 'no-store')
