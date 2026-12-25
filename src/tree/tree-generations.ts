@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { asc, inArray } from 'drizzle-orm';
 import type { DrizzleTx } from '../database/database.js';
 import { PeopleRepository } from '../people/people.repository.js';
 import { MAX_GENERATION, people } from '../people/people.table.js';
@@ -39,23 +39,25 @@ export class TreeGenerations {
       (person) => generationOf.get(person.id) !== person.generation,
     );
     if (moved.length === 0) return;
-    const names = await this.people.namesOf(
-      moved.map((person) => person.id),
-      tx,
-    );
-    for (const { id } of moved) {
+    const ids = moved.map((person) => person.id);
+    // Locked before anything of theirs is read, names included: someone else
+    // may be changing them, and `before` is what that change leaves.
+    const rows = await tx
+      .select()
+      .from(people)
+      .where(inArray(people.id, ids))
+      .orderBy(asc(people.id))
+      .for('update');
+    const names = await this.people.namesOf(ids, tx);
+    for (const row of rows) {
+      const { id } = row;
       const generation = generationOf.get(id) ?? null;
       if (generation !== null && generation > MAX_GENERATION) {
         throw new ConflictException(
           `This would put someone past generation ${MAX_GENERATION}`,
         );
       }
-      const [row] = await tx
-        .select()
-        .from(people)
-        .where(eq(people.id, id))
-        .for('update');
-      const before = toPersonSnapshot({ ...row!, names: names.get(id) ?? [] });
+      const before = toPersonSnapshot({ ...row, names: names.get(id) ?? [] });
       await this.people.updateById(id, { generation }, tx);
       await this.revisions.record(
         tx,
