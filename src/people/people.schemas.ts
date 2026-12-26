@@ -10,14 +10,18 @@ import {
 export const personIdSchema = z.uuid();
 
 /** Optional free text: trimmed, and an empty string recorded as nothing. */
-const optionalText = (max: number) =>
-  z
-    .string()
-    .trim()
+const optionalText = (max: number, text = z.string().trim()) =>
+  text
     .max(max)
     .transform((value) => value || null)
     .nullable()
     .optional();
+
+/**
+ * Text kept in NFC, so a search for a word as written finds it whichever
+ * keyboard typed it (ADR-0012). Normalized before its length is checked.
+ */
+export const nfcText = () => z.string().trim().normalize('NFC');
 
 const generationSchema = z.int().min(1).max(MAX_GENERATION);
 
@@ -25,8 +29,8 @@ export const MAX_NAMES = 20;
 
 export const personNameSchema = z.strictObject({
   kind: z.enum(NAME_KINDS),
-  value: z.string().trim().min(1).max(PERSON_MAX_LENGTH.name),
-  hanValue: optionalText(PERSON_MAX_LENGTH.name),
+  value: nfcText().min(1).max(PERSON_MAX_LENGTH.name),
+  hanValue: optionalText(PERSON_MAX_LENGTH.name, nfcText()),
   isPrimary: z.boolean().default(false),
 });
 
@@ -41,7 +45,7 @@ export const personNamesSchema = z
 export type PersonNamesInput = z.infer<typeof personNamesSchema>;
 
 const personFields = {
-  surname: z.string().trim().min(1).max(PERSON_MAX_LENGTH.surname),
+  surname: nfcText().min(1).max(PERSON_MAX_LENGTH.surname),
   gender: z.enum(GENDERS),
   lineage: z.enum(LINEAGES),
   generation: generationSchema.nullable(),
@@ -104,7 +108,12 @@ const pageFields = {
 
 export const listPeopleSchema = z.strictObject({
   ...pageFields,
-  /** A name, with or without the surname, or a code (`P12`). */
+  /**
+   * The starts of the words of a name ("ng an" is Nguyễn Văn An), in any
+   * order, with or without the surname, or a code
+   * (`P12`). A word typed without accents matches any accents ("nguyen" is
+   * Nguyễn); one typed with them, đ included, only those.
+   */
   searchKey: z.string().trim().max(100).optional(),
   generation: z.coerce.number().pipe(generationSchema).optional(),
   lineage: z.enum(LINEAGES).optional(),

@@ -271,7 +271,16 @@ describe('People (integration)', () => {
       names: [{ kind: 'birth', value: 'Thị Bình', isPrimary: true }],
     });
 
-    for (const term of ['nguyễn văn an', 'Văn An', 'cả an', '文安', 'An']) {
+    for (const term of [
+      'nguyễn văn an',
+      'Văn An',
+      'cả an',
+      '文安',
+      'An',
+      'An Nguyễn',
+      'nguyen an',
+      'Ng',
+    ]) {
       const { body } = await http()
         .get('/people')
         .query({ searchKey: term })
@@ -286,6 +295,128 @@ describe('People (integration)', () => {
         .set(editor.auth);
       expect(body.total).toBe(0);
     }
+  });
+
+  describe('accents in a search', () => {
+    const named = (surname: string, ...values: string[]) => ({
+      surname,
+      generation: 4,
+      names: values.map((value, i) => ({
+        kind: i === 0 ? 'birth' : 'common',
+        value,
+        isPrimary: i === 0,
+      })),
+    });
+
+    const find = async (auth: Record<string, string>, term: string) => {
+      const { body } = await http()
+        .get('/people')
+        .query({ searchKey: term, limit: 100 })
+        .set(auth)
+        .expect(200);
+      return (body.data as { fullName: string }[])
+        .map((p) => p.fullName)
+        .sort();
+    };
+
+    it('takes the accents off a word typed without them, and keeps those typed', async () => {
+      const editor = await as('editor');
+      for (const person of [
+        named('Lê', 'Văn Lân'),
+        named('Lê', 'Văn Lan'),
+        named('Đặng', 'Thị Hà'),
+        named('Đàm', 'Thị Hạ'),
+      ]) {
+        await create(editor.auth, person);
+      }
+
+      const cases: [string, string[]][] = [
+        ['lan', ['Lê Văn Lan', 'Lê Văn Lân']],
+        ['LAN', ['Lê Văn Lan', 'Lê Văn Lân']],
+        ['Lân', ['Lê Văn Lân']],
+        ['lân', ['Lê Văn Lân']],
+        ['dang', ['Đặng Thị Hà']],
+        ['Đặng', ['Đặng Thị Hà']],
+        // đ is a mark: whoever types it means it, and the tone too.
+        ['Đang', []],
+        ['ha', ['Đàm Thị Hạ', 'Đặng Thị Hà']],
+        ['Hà', ['Đặng Thị Hà']],
+        // Word by word, in any order.
+        ['ha dang', ['Đặng Thị Hà']],
+        ['Thị Đặng', ['Đặng Thị Hà']],
+        ['dang Hà', ['Đặng Thị Hà']],
+        ['dang Hạ', []],
+        // At the start of a word only: "an" is not in Lan, nor "ang" in Đặng.
+        ['an', []],
+        ['ang', []],
+        ['Lâ', ['Lê Văn Lân']],
+      ];
+      for (const [term, expected] of cases) {
+        expect(await find(editor.auth, term), term).toEqual(expected);
+      }
+    });
+
+    it('finds the words of a term in one name, never across two', async () => {
+      const editor = await as('editor');
+      await create(editor.auth, named('Nguyễn', 'Văn An', 'Cả Tý'));
+
+      expect(await find(editor.auth, 'ca ty')).toEqual(['Nguyễn Văn An']);
+      expect(await find(editor.auth, 'nguyen ty')).toEqual(['Nguyễn Văn An']);
+      expect(await find(editor.auth, 'an ty')).toEqual([]);
+    });
+
+    it('keeps names in NFC, so a name typed decomposed is found as written', async () => {
+      const editor = await as('editor');
+      const decomposed = 'Nguyê\u0303n';
+      const created = await create(editor.auth, {
+        ...named(decomposed, 'Va\u0306n An'),
+        names: [
+          {
+            kind: 'birth',
+            value: 'Va\u0306n An',
+            hanValue: '文安',
+            isPrimary: true,
+          },
+        ],
+      });
+
+      expect(created.surname).toBe('Nguyễn');
+      expect(created.fullName).toBe('Nguyễn Văn An');
+      expect(await find(editor.auth, 'Nguyễn Văn')).toEqual(['Nguyễn Văn An']);
+      expect(await find(editor.auth, `${decomposed} An`)).toEqual([
+        'Nguyễn Văn An',
+      ]);
+    });
+
+    it('folds every Vietnamese vowel, đ and Đ in one place', async () => {
+      const { rows } = await db.execute<{ folded: string }>(
+        sql`select app.fold(${'Đặng Ưng Ỷ Ễ Ậ Ờ ỡ ữ ÀÁẢÃẠ đ'}) as folded`,
+      );
+      expect(rows[0]!.folded).toBe('dang ung y e a o o u aaaaa d');
+    });
+
+    it('searches 5,000 people quickly, with no index', async () => {
+      const editor = await as('editor');
+      await db.execute(
+        sql`with p as (
+              insert into app.people (surname, generation)
+              select 'Nguyễn', 5 from generate_series(1, 5000)
+              returning id)
+            insert into app.person_names (person_id, kind, value, is_primary, position)
+            select id, 'birth', 'Văn Tý', true, 0 from p`,
+      );
+
+      const started = performance.now();
+      const { body } = await http()
+        .get('/people')
+        .query({ searchKey: 'nguyen van ty' })
+        .set(editor.auth)
+        .expect(200);
+      const took = performance.now() - started;
+
+      expect(body.total).toBe(5000);
+      expect(took).toBeLessThan(2000);
+    });
   });
 
   it('gives each person a code of their own, which finds them and is never given again', async () => {

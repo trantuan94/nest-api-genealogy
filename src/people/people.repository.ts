@@ -17,6 +17,7 @@ import {
 } from '../database/base-pg.repository.js';
 import type { DrizzleTx } from '../database/database.js';
 import type { PersonName, PersonRow } from './person.js';
+import { searchWordsOf } from './name-search.js';
 import { personNumberOf } from './person-code.js';
 import { people, personNames } from './people.table.js';
 
@@ -32,25 +33,32 @@ export class PeopleRepository extends BasePgRepository<typeof people> {
   protected readonly idColumn = people.id;
 
   /**
-   * A person matching `term` by any of its names, with or without the
-   * surname ("Nguyễn Văn An", "Văn An", "An"), or by a name's Hán
-   * characters; or the one whose code it is (`P12`). Case-insensitive, `%`
-   * and `_` literal.
+   * A person one of whose names holds every word of `term`, in any order:
+   * at the start of a word of the surname and the name ("nguyen an" and
+   * "ng" are Nguyễn Văn An; "an" is not Trần), or anywhere in its Hán
+   * characters. A word typed without marks matches with any accents, one
+   * typed with them (đ included) only as written (`searchWordsOf`,
+   * ADR-0012). Or the one whose code `term` is (`P12`). Case-insensitive,
+   * `%` and `_` literal.
    */
   matches(term: string): SQL {
-    const pattern = `%${escapeLikePattern(term)}%`;
     const number = personNumberOf(term);
+    // A space before the name, so `% word%` finds a word where one begins.
+    const fullName = sql`concat_ws(' ', '', ${people.surname}, ${personNames.value})`;
+    const words = searchWordsOf(term).map(({ text, exact }) => {
+      const escaped = escapeLikePattern(text);
+      const startsWord = `% ${escaped}%`;
+      const inName = exact
+        ? sql`${fullName} ilike ${startsWord}`
+        : sql`app.fold(${fullName}) like ${startsWord}`;
+      // Hán characters are written without spaces: anywhere in them.
+      return sql`(${inName} or ${personNames.hanValue} ilike ${`%${escaped}%`})`;
+    });
     const byName = exists(
       this.db
         .select({ one: sql`1` })
         .from(personNames)
-        .where(
-          and(
-            eq(personNames.personId, people.id),
-            sql`(concat_ws(' ', ${people.surname}, ${personNames.value}) ilike ${pattern}
-              or ${personNames.hanValue} ilike ${pattern})`,
-          ),
-        ),
+        .where(and(eq(personNames.personId, people.id), ...words)),
     );
     return number === undefined
       ? byName
